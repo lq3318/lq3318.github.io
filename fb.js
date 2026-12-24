@@ -135,7 +135,7 @@
     try { auth.setPersistence(on ? firebase.auth.Auth.Persistence.LOCAL : firebase.auth.Auth.Persistence.SESSION).catch(function () {}); } catch (e) {}
   }
   var ERR = {
-    'auth/invalid-credential': 'البريد أو كلمة المرور غير صحيحة.', 'auth/wrong-password': 'كلمة المرور غير صحيحة.', 'auth/user-not-found': 'لا يوجد حساب بهذا البريد — اضغط «إنشاء حساب».',
+    'auth/invalid-credential': 'البريد أو كلمة المرور غير صحيحة. إن كنت تدخل سابقًا بحساب جوجل فاضغط «نسيت كلمة المرور؟» لتعيين كلمة مرور.', 'auth/wrong-password': 'كلمة المرور غير صحيحة.', 'auth/user-not-found': 'لا يوجد حساب بهذا البريد. اضغط «إنشاء حساب جديد».',
     'auth/invalid-email': 'البريد الإلكتروني غير صحيح.', 'auth/email-already-in-use': 'هذا البريد له حساب مسبقًا — ادخل به، أو اضغط «نسيت كلمة المرور».', 'auth/weak-password': 'كلمة المرور قصيرة — 8 أحرف على الأقل.',
     'auth/too-many-requests': 'محاولات كثيرة — انتظر قليلًا ثم أعد المحاولة.', 'auth/network-request-failed': 'تعذر الاتصال بالإنترنت — تحقق من الشبكة.', 'auth/popup-closed-by-user': 'أُغلقت نافذة Google قبل إكمال الدخول.',
     'auth/cancelled-popup-request': 'أُغلقت نافذة Google قبل إكمال الدخول.', 'auth/unauthorized-domain': 'هذا الرابط غير مسموح به في إعدادات المنصة بعد — أبلغ مدير النظام.', 'auth/operation-not-allowed': 'طريقة الدخول هذه غير مفعّلة — أبلغ مدير النظام.',
@@ -147,33 +147,23 @@
   function busy(on) { var b = root.querySelectorAll('button'); for (var i = 0; i < b.length; i++) b[i].disabled = on; }
   function err(t) { var e = $('.er'); if (e) { e.textContent = t || ''; e.className = 'er'; } }
   function note(t) { var e = $('.er'); if (e) { e.textContent = t; e.className = 'ok'; } }
-  var G_ICON = '<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
 
   function showLogin(mode) {
     var up = mode === 'up';
-    shell('<button type="button" class="b g" id="fg">' + G_ICON + '<span>الدخول بحساب Google</span></button>' +
-      '<div class="or">أو بالبريد الإلكتروني</div><form id="ff" novalidate>' +
+    shell('<form id="ff" novalidate>' +
       (up ? '<label for="fn">الاسم الكامل</label><input id="fn" autocomplete="name" required>' : '') +
       '<label for="fe">البريد الإلكتروني</label><input id="fe" name="username" type="email" dir="ltr" autocomplete="username" required>' +
       pwField('fp', 'كلمة المرور', up ? 'new-password' : 'current-password') +
       '<label class="rm"><input type="checkbox" id="frm"' + (remember() ? ' checked' : '') + '> تذكّرني على هذا الجهاز</label>' +
       '<button type="submit" class="b" id="fs">' + (up ? 'إنشاء الحساب' : 'دخول') + '</button></form>' +
       '<div class="lk">' + (up ? '<a id="fm">لدي حساب — الدخول</a><span></span>' : '<a id="fm">إنشاء حساب جديد</a><a id="fr">نسيت كلمة المرور؟</a>') + '</div><p class="er" role="alert"></p>');
-    $('#fg').onclick = function () {
-      err(''); busy(true);
-      var p = new firebase.auth.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' });
-      auth.signInWithPopup(p).catch(function (e) {
-        if (e && (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment')) return auth.signInWithRedirect(p);
-        busy(false); err(msg(e));
-      });
-    };
     wireEyes();
     setRemember(remember());
     $('#frm').onchange = function () { setRemember(this.checked); };
     $('#fm').onclick = function () { showLogin(up ? 'in' : 'up'); };
     if ($('#fr')) $('#fr').onclick = function () {
       var e = $('#fe').value.trim(); if (!e) return err('اكتب بريدك الإلكتروني أولًا، ثم اضغط «نسيت كلمة المرور؟».');
-      busy(true); auth.sendPasswordResetEmail(e).then(function () { busy(false); note('أرسلنا إلى بريدك رابطًا لتعيين كلمة مرور جديدة.'); }).catch(function (x) { busy(false); err(msg(x)); });
+      busy(true); auth.sendPasswordResetEmail(e).then(function () { busy(false); note('أرسلنا إلى بريدك رابطًا لتعيين كلمة مرور جديدة. إن لم تجده فابحث في الرسائل غير المرغوب فيها.'); }).catch(function (x) { busy(false); err(msg(x)); });
     };
     $('#ff').onsubmit = function (ev) {
       ev.preventDefault(); err('');
@@ -204,7 +194,7 @@
   function passwordDialog() {
     var u = auth.currentUser; if (!u) return;
     var has = (u.providerData || []).some(function (p) { return p && p.providerId === 'password'; });
-    shell('<button type="button" class="x" id="fc" aria-label="إغلاق">×</button><p class="nt">' + (has ? 'غيّر كلمة المرور التي تدخل بها المنصة ببريدك' : 'عيّن كلمة مرور لتدخل المنصة مباشرة ببريدك') + ' <b dir="ltr">' + String(u.email).replace(/[<>&"]/g, '') + '</b>' + (has ? '' : '، إضافة إلى الدخول بحساب Google') + '.</p>' +
+    shell('<button type="button" class="x" id="fc" aria-label="إغلاق">×</button><p class="nt">' + (has ? 'غيّر كلمة المرور التي تدخل بها المنصة ببريدك' : 'عيّن كلمة مرور لتدخل المنصة مباشرة ببريدك') + ' <b dir="ltr">' + String(u.email).replace(/[<>&"]/g, '') + '</b>' + (has ? '' : '') + '.</p>' +
       '<form id="pf" novalidate>' + pwField('p1', 'كلمة المرور الجديدة', 'new-password') + pwField('p2', 'أعد كتابة كلمة المرور', 'new-password') +
       '<button type="submit" class="b" id="ps">حفظ كلمة المرور</button></form><p class="er" role="alert"></p>');
     wireEyes();
