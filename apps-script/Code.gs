@@ -18,7 +18,8 @@ function setupPlan() {
   planBackup_(D, T);
   MailApp.sendEmail({ to: me, name: PLAN_NAME, subject: 'تم تفعيل التذكير — ' + PLAN_NAME,
     body: 'فُعّل التذكير بالبريد، ويُرسل صباح أيام العمل لمن لديه ما يستحق التذكير.\n\nالموظفون:\n- ' + L.join('\n- ') + '\n\nيصل التذكير لمن أُضيف بريده في الإعدادات.\n\n' + PLAN_URL });
-  Logger.log('تم: التذكير مفعّل، ووصلتك رسالة تأكيد على بريد الجمعية.');
+  planLink_(OWNERS[0]);
+  Logger.log('تم: التذكير مفعّل، وأُرسلت رسالة تأكيد إلى ' + me + '، ورابط تعيين كلمة المرور إلى ' + OWNERS[0]);
 }
 
 /* =====================================================================
@@ -115,12 +116,49 @@ function planMails_(D, T) {
 function doPost(e) {
   var out;
   try {
-    var q = JSON.parse(e.postData.contents), u = planVerify_(q.token);
+    var q = JSON.parse(e.postData.contents);
+    if (q.action === 'link') { planLinkRequest_(q.email); return json_({ ok: true }); }
+    if (q.action === 'verify') { var w = signedAny_(q.token); if (!w.verified) planLink_(w.email, 'VERIFY_EMAIL'); return json_({ ok: true }); }
+    var u = planVerify_(q.token);
     if (q.action === 'upload') out = upload_(q, u, PLAN_FILES);
     else if (q.action === 'ping') out = { ok: true, plan: true, mail: ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'planDaily'; }) };
     else throw new Error('bad_action');
   } catch (err) { out = { error: String(err && err.message || err) }; }
-  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+  return json_(out);
+}
+function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+
+/* ===== رسائل الدخول باسم الجمعية بدل رسائل Firebase ===== */
+var ORG = 'جمعية تحفيظ القرآن الكريم بالليث';
+/* طلب من صفحة الدخول: تُرسل الرسالة لمن أضيف بريده فقط، والرد واحد في كل الأحوال حتى لا تُكشف قائمة الموظفين */
+function planLinkRequest_(raw) {
+  var email = String(raw || '').trim().toLowerCase();
+  if (email.length > 120 || !/^[^@\s\/]+@[^@\s\/]+\.[^@\s\/]+$/.test(email)) return;
+  var a = OWNERS.indexOf(email) >= 0 ? {} : getDoc_('plan/main/access', email);
+  if (!a || a.off === true) return;
+  var c = CacheService.getScriptCache(), k = 'l:' + Utilities.base64EncodeWebSafe(email), n = +(c.get(k) || 0);
+  if (n >= 5) return;
+  c.put(k, String(n + 1), 3600);
+  planLink_(email);
+}
+function idt_(path, body) {
+  var r = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/projects/' + PROJECT + '/accounts' + path, {
+    method: 'post', contentType: 'application/json', payload: JSON.stringify(body), muteHttpExceptions: true,
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'x-goog-user-project': PROJECT }
+  });
+  if (r.getResponseCode() !== 200) throw new Error('auth_' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 300));
+  return JSON.parse(r.getContentText());
+}
+function planLink_(email, type) {
+  type = type || 'PASSWORD_RESET';
+  var ver = type === 'VERIFY_EMAIL';
+  /* أول دخول: يُنشأ الحساب بلا كلمة مرور، ولا يدخله إلا من يفتح الرابط المرسل إلى هذا البريد */
+  if (!ver && !(idt_(':lookup', { email: [email] }).users || []).length) idt_('', { email: email, emailVerified: true });
+  var code = /[?&]oobCode=([^&]+)/.exec(idt_(':sendOobCode', { requestType: type, email: email, returnOobLink: true }).oobLink)[1];
+  var url = PLAN_URL + '?m=' + (ver ? 'v' : 'r') + '&c=' + code;
+  var t = ver ? 'تأكيد البريد' : 'تعيين كلمة المرور', d = ver ? 'اضغط الزر لتأكيد بريدك، ثم ادخل إلى المنصة.' : 'اضغط الزر لتعيين كلمة المرور التي تدخل بها المنصة ببريدك. الرابط صالح لمدة ساعة.';
+  var h = '<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;background:#f3f6f6;padding:24px;color:#16302e"><div style="max-width:460px;margin:auto;background:#fff;border:1px solid #e0e8e7;border-radius:12px;padding:26px;font-size:16px;line-height:1.8"><p style="margin:0;color:#566a68">' + ORG + '</p><h2 style="margin:4px 0 14px;font-size:22px">' + PLAN_NAME + '</h2><p style="margin:0 0 20px">' + d + '</p><p style="margin:0 0 20px"><a href="' + url + '" style="display:inline-block;background:#0b6764;color:#fff;text-decoration:none;padding:12px 26px;border-radius:9px;font-weight:bold">' + t + '</a></p><p style="margin:0;color:#566a68;font-size:14px">إن لم تطلب هذه الرسالة فتجاهلها، ولن يتغير شيء في حسابك.</p></div></div>';
+  MailApp.sendEmail({ to: email, name: ORG, subject: t + ': ' + PLAN_NAME, body: PLAN_NAME + '\n' + ORG + '\n\n' + d + '\n' + url + '\n\nإن لم تطلب هذه الرسالة فتجاهلها.', htmlBody: h });
 }
 function upload_(q, u, dir) {
   var type = String(q.type || '');
@@ -141,15 +179,18 @@ function planVerify_(token) {
   throw new Error('not_staff');
 }
 function signed_(token) {
+  var u = signedAny_(token); if (!u.verified) throw new Error('not_signed_in'); return u;
+}
+function signedAny_(token) {
   if (!token) throw new Error('no_token');
   var r = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + API_KEY, {
     method: 'post', contentType: 'application/json', payload: JSON.stringify({ idToken: token }), muteHttpExceptions: true
   });
   var j = JSON.parse(r.getContentText() || '{}');
   var u = j.users && j.users[0];
-  if (!u || !u.email || u.emailVerified !== true) throw new Error('not_signed_in');
+  if (!u || !u.email) throw new Error('not_signed_in');
   var email = String(u.email).toLowerCase();
-  return { email: email, uid: u.localId };
+  return { email: email, uid: u.localId, verified: u.emailVerified === true };
 }
 function headers_() { return { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }; }
 function getDoc_(col, id) {

@@ -93,6 +93,10 @@
       return b64(blob).then(function (d) { return drive({ action: 'upload', name: blob.name || 'شاهد', type: blob.type, data: d }); });
     }
   };
+  /* رسائل الدخول باسم الجمعية؛ وحتى تُنشر الخدمة تُستخدم رسائل Firebase */
+  function svc(body) { return fetch(DRIVE_URL, { method: 'POST', body: JSON.stringify(body) }).then(function (r) { return r.json(); }).then(function (j) { if (!j || j.error) throw new Error('svc'); }); }
+  function mailReset(e) { return DRIVE_URL ? svc({ action: 'link', email: e }) : auth.sendPasswordResetEmail(e); }
+  function mailVerify(u) { return DRIVE_URL ? u.getIdToken().then(function (t) { return svc({ action: 'verify', token: t }); }) : u.sendEmailVerification(); }
   function service() { if (!DRIVE_URL) return Promise.resolve(null); return drive({ action: 'ping' }).then(function (j) { window.PLAN_FB.mail = !!j.mail; return j.plan ? ASSETS : null; }).catch(function () { return null; }); }
 
   /* ---------- شاشة الدخول ---------- */
@@ -156,14 +160,14 @@
       pwField('fp', 'كلمة المرور', up ? 'new-password' : 'current-password') +
       '<label class="rm"><input type="checkbox" id="frm"' + (remember() ? ' checked' : '') + '> تذكّرني على هذا الجهاز</label>' +
       '<button type="submit" class="b" id="fs">' + (up ? 'إنشاء الحساب' : 'دخول') + '</button></form>' +
-      '<div class="lk">' + (up ? '<a id="fm">لدي حساب — الدخول</a><span></span>' : '<a id="fm">إنشاء حساب جديد</a><a id="fr">نسيت كلمة المرور؟</a>') + '</div><p class="er" role="alert"></p>');
+      '<div class="lk">' + (up ? '<a id="fm">لدي حساب — الدخول</a><span></span>' : (DRIVE_URL ? '' : '<a id="fm">إنشاء حساب جديد</a>') + '<a id="fr">' + (DRIVE_URL ? 'أول دخول، أو نسيت كلمة المرور؟' : 'نسيت كلمة المرور؟') + '</a>') + '</div><p class="er" role="alert"></p>');
     wireEyes();
     setRemember(remember());
     $('#frm').onchange = function () { setRemember(this.checked); };
-    $('#fm').onclick = function () { showLogin(up ? 'in' : 'up'); };
+    if ($('#fm')) $('#fm').onclick = function () { showLogin(up ? 'in' : 'up'); };
     if ($('#fr')) $('#fr').onclick = function () {
       var e = $('#fe').value.trim(); if (!e) return err('اكتب بريدك الإلكتروني أولًا، ثم اضغط «نسيت كلمة المرور؟».');
-      busy(true); auth.sendPasswordResetEmail(e).then(function () { busy(false); note('أرسلنا إلى بريدك رابطًا لتعيين كلمة مرور جديدة. إن لم تجده فابحث في الرسائل غير المرغوب فيها.'); }).catch(function (x) { busy(false); err(msg(x)); });
+      busy(true); mailReset(e).then(function () { busy(false); note(DRIVE_URL ? 'إن كان بريدك مضافًا في المنصة فستصلك رسالة من الجمعية خلال دقيقة. إن لم تصلك فتأكد من مدير النظام.' : 'أرسلنا إلى بريدك رابطًا لتعيين كلمة مرور جديدة. إن لم تجده فابحث في الرسائل غير المرغوب فيها.'); }).catch(function (x) { busy(false); err(msg(x)); });
     };
     $('#ff').onsubmit = function (ev) {
       ev.preventDefault(); err('');
@@ -172,7 +176,7 @@
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return err('البريد الإلكتروني غير صحيح.');
       if (pw.length < 8) return err('كلمة المرور 8 أحرف على الأقل.');
       busy(true);
-      var go = up ? auth.createUserWithEmailAndPassword(e, pw).then(function (c) { return c.user.updateProfile({ displayName: n }).then(function () { return c.user.sendEmailVerification(); }).then(function () { showVerify(c.user); }); })
+      var go = up ? auth.createUserWithEmailAndPassword(e, pw).then(function (c) { return c.user.updateProfile({ displayName: n }).then(function () { return mailVerify(c.user); }).then(function () { showVerify(c.user); }); })
         : auth.signInWithEmailAndPassword(e, pw);
       go.catch(function (x) { busy(false); err(msg(x)); });
     };
@@ -186,7 +190,7 @@
       u.reload().then(function () { if (!auth.currentUser.emailVerified) { busy(false); return err('لم يُفعَّل البريد بعد — اضغط الرابط في الرسالة أولًا.'); } return auth.currentUser.getIdToken(true).then(function () { proceed(auth.currentUser); }); })
         .catch(function (x) { busy(false); err(msg(x)); });
     };
-    $('#fx').onclick = function () { busy(true); u.sendEmailVerification().then(function () { busy(false); note('أُعيد إرسال رسالة التفعيل.'); }).catch(function (x) { busy(false); err(msg(x)); }); };
+    $('#fx').onclick = function () { busy(true); mailVerify(u).then(function () { busy(false); note('أُعيد إرسال رسالة التفعيل.'); }).catch(function (x) { busy(false); err(msg(x)); }); };
     $('#fo').onclick = function () { auth.signOut(); };
   }
 
@@ -211,6 +215,32 @@
     };
   }
 
+  /* ---------- الروابط الواردة من رسائل الجمعية ---------- */
+  var Q = new URLSearchParams(location.search), LINK = /^[rv]$/.test(Q.get('m') || '') && Q.get('c') ? { m: Q.get('m'), c: Q.get('c') } : null;
+  if (LINK) history.replaceState(null, '', location.pathname);
+  function linkDone() { LINK = null; auth.currentUser ? (auth.currentUser.emailVerified ? proceed(auth.currentUser) : showVerify(auth.currentUser)) : showLogin('in'); }
+  function linkBad() { shell('<p class="nt">انتهت صلاحية هذا الرابط أو استُخدم من قبل. اطلب رابطًا جديدًا من صفحة الدخول.</p><button type="button" class="b" id="lb">صفحة الدخول</button>'); $('#lb').onclick = linkDone; }
+  function showLink() {
+    if (LINK.m === 'v') {
+      shell('<p class="nt">اضغط لتأكيد بريدك.</p><button type="button" class="b" id="lv">تأكيد البريد</button><p class="er" role="alert"></p>');
+      $('#lv').onclick = function () { busy(true); auth.applyActionCode(LINK.c).then(function () { return auth.currentUser && auth.currentUser.reload().then(function () { return auth.currentUser.getIdToken(true); }); }).then(linkDone).catch(linkBad); };
+      return;
+    }
+    shell('<p class="nt">لحظة من فضلك…</p>');
+    auth.verifyPasswordResetCode(LINK.c).then(function (email) {
+      shell('<p class="nt">عيّن كلمة المرور لحساب <b dir="ltr">' + String(email).replace(/[<>&"]/g, '') + '</b></p><form id="lf" novalidate>' + pwField('l1', 'كلمة المرور', 'new-password') + pwField('l2', 'أعد كتابتها', 'new-password') + '<button type="submit" class="b">حفظ ودخول</button></form><p class="er" role="alert"></p>');
+      wireEyes();
+      $('#lf').onsubmit = function (ev) {
+        ev.preventDefault(); err(''); var a = $('#l1').value;
+        if (a.length < 8) return err('كلمة المرور 8 أحرف على الأقل.');
+        if (a !== $('#l2').value) return err('كلمتا المرور غير متطابقتين.');
+        busy(true);
+        auth.confirmPasswordReset(LINK.c, a).then(function () { return auth.signInWithEmailAndPassword(email, a).then(linkDone, linkDone); })
+          .catch(function (x) { if (x && (x.code === 'auth/expired-action-code' || x.code === 'auth/invalid-action-code')) return linkBad(); busy(false); err(msg(x)); });
+      };
+    }).catch(linkBad);
+  }
+
   /* ---------- جاهزية الدخول ---------- */
   var resolveReady, ready = new Promise(function (r) { resolveReady = r; }), started = false;
   function proceed(u) {
@@ -221,6 +251,7 @@
   auth.getRedirectResult().catch(function (e) { if (root) err(msg(e)); });
   auth.onAuthStateChanged(function (u) {
     if (started) { if (!u || (cur && u.uid !== cur.uid)) location.reload(); return; }
+    if (LINK) { if (!LINK.on) { LINK.on = 1; showLink(); } return; }
     if (!u) return showLogin('in');
     if (!u.emailVerified) return showVerify(u);
     proceed(u);
