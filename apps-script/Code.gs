@@ -12,14 +12,14 @@ function setupPlan() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
     if (t.getHandlerFunction() === 'planDaily') ScriptApp.deleteTrigger(t);
   });
-  ScriptApp.newTrigger('planDaily').timeBased().everyDays(1).atHour(7).create();
+  ScriptApp.newTrigger('planDaily').timeBased().everyHours(1).create();
   var D = planData_(), T = planToday_(), me = Session.getEffectiveUser().getEmail();
   var L = D.people.filter(function (p) { return !p.off; }).map(function (p) { return p.name + (p.email ? '' : ' (بلا بريد)'); });
   planBackup_(D, T);
-  MailApp.sendEmail({ to: me, name: PLAN_NAME, subject: 'تم تفعيل التذكير — ' + PLAN_NAME,
-    body: 'فُعّل التذكير بالبريد، ويُرسل صباح أيام العمل لمن لديه ما يستحق التذكير.\n\nالموظفون:\n- ' + L.join('\n- ') + '\n\nيصل التذكير لمن أُضيف بريده في الإعدادات.\n\n' + PLAN_URL });
-  planLink_(OWNERS[0]);
-  Logger.log('تم: التذكير مفعّل، وأُرسلت رسالة تأكيد إلى ' + me + '، ورابط تعيين كلمة المرور إلى ' + OWNERS[0]);
+  MailApp.sendEmail({ to: me, name: PLAN_NAME, subject: 'تم تفعيل التذكير: ' + PLAN_NAME,
+    body: 'فُعّل التذكير بالبريد. يحدد مدير النظام موعده ومن يصله من: الإعدادات، التذكير بالبريد.\n\nالموظفون:\n- ' + L.join('\n- ') + '\n\n' + PLAN_URL });
+  planState_({ v: 2, ready: T });
+  Logger.log('تم: التذكير مفعّل، وأُرسلت رسالة تأكيد إلى ' + me);
 }
 
 /* =====================================================================
@@ -34,12 +34,34 @@ function planDays_(n) { return n === 1 ? 'يومًا واحدًا' : n === 2 ? '
 function planToday_() { return Utilities.formatDate(new Date(), 'Asia/Riyadh', 'yyyy-MM-dd'); }
 function planData_() { var D = {}; PLAN_COLS.forEach(function (c) { D[c] = listCol_('plan/main/' + c); }); return D; }
 
+/* تعمل كل ساعة، وتُرسل فقط في الموعد الذي يحدده مدير النظام من الإعدادات */
 function planDaily() {
-  var T = planToday_(), D = planData_(), dow = pd_(T).getDay();
-  if (dow === 4) try { planBackup_(D, T); } catch (e) { Logger.log('النسخة الاحتياطية: ' + e); }
-  planMails_(D, T).forEach(function (m) {
-    try { MailApp.sendEmail({ to: m.to, subject: m.subject, body: m.body, name: PLAN_NAME }); } catch (e) { Logger.log(m.to + ': ' + e); }
+  var T = planToday_(), dow = pd_(T).getDay(), P = PropertiesService.getScriptProperties(), D = null;
+  var hour = +Utilities.formatDate(new Date(), 'Asia/Riyadh', 'H');
+  if (dow === 4 && P.getProperty('backup') !== T) try { D = planData_(); planBackup_(D, T); P.setProperty('backup', T); } catch (e) { Logger.log('النسخة الاحتياطية: ' + e); }
+  var m = planMailCfg_(getDoc_('plan/main/cfg', 'main') || {});
+  if (!m.on || hour < m.hour || hour > m.hour + 2 || P.getProperty('sent') === T) return;
+  var sum = planIsSummary_(m, T); if (!sum && !planIsAlert_(m, T)) return;
+  P.setProperty('sent', T);
+  var n = 0; planMails_(D || planData_(), T).forEach(function (x) {
+    try { MailApp.sendEmail({ to: x.to, subject: x.subject, body: x.body, name: PLAN_NAME }); n++; } catch (e) { Logger.log(x.to + ': ' + e); }
   });
+  planState_({ v: 2, ready: T, last: T, n: n });
+}
+/* إعدادات التذكير، والقيم الافتراضية: ملخص كل أحد السابعة صباحًا وتنبيهات في أيام العمل */
+function planMailCfg_(c) {
+  var m = c.mail || {}, d = function (k, v) { return m[k] === undefined || m[k] === '' ? v : m[k]; };
+  return { on: d('on', true) !== false, freq: d('freq', 'weekly'), wday: +d('wday', 0), mday: +d('mday', 1), hour: +d('hour', 7), alerts: d('alerts', true) !== false, adays: (m.adays || ['0', '1', '2', '3', '4']).map(Number), off: m.off || [] };
+}
+function planIsSummary_(m, T) {
+  var a = T.split('-').map(Number);
+  if (m.freq === 'weekly') return pd_(T).getDay() === m.wday;
+  return a[2] === m.mday && (m.freq === 'monthly' || (a[1] - 1) % 3 === 0);
+}
+function planIsAlert_(m, T) { return m.alerts && m.adays.indexOf(pd_(T).getDay()) >= 0; }
+function planState_(o) {
+  var f = {}; Object.keys(o).forEach(function (k) { f[k] = typeof o[k] === 'number' ? { integerValue: String(o[k]) } : { stringValue: String(o[k]) }; });
+  try { UrlFetchApp.fetch(DOCS + 'plan/main/cfg/service', { method: 'patch', contentType: 'application/json', headers: headers_(), payload: JSON.stringify({ fields: f }), muteHttpExceptions: true }); } catch (e) { Logger.log(e); }
 }
 function planBackup_(D, T) {
   var o = { type: 'plan-backup', v: 1, at: T }; PLAN_COLS.forEach(function (c) { o[c] = D[c]; });
@@ -58,12 +80,15 @@ function planPeriods_(f, y) {
   for (var i = 0; i < n; i++) { var e = (i + 1) * len; out.push({ k: y + '-' + (pre ? pre + (i + 1) : pad_(i + 1)), e: ymd_(new Date(y, e, 0)) }); }
   return out;
 }
-/* ما الذي يستحق التذكير اليوم؟ لا تُرسل رسالة لمن لا جديد لديه، ويوم الأحد ملخص الأسبوع */
+/* ما الذي يستحق التذكير اليوم؟ الملخص يشمل كل ما على الموظف، والتنبيه لا يُرسل إلا عند جديد */
 function planMails_(D, T) {
   var c = D.cfg.filter(function (x) { return x.id === 'main'; })[0] || {}, dow = pd_(T).getDay();
-  var off = c.weekend || [5, 6]; if (off.indexOf(dow) >= 0) return [];
-  var remind = +c.remind || 0, grace = +c.grace || 0, esc = +c.esc || 0, sunday = dow === 0;
-  var hz = dow === 4 ? 3 : 1, back = sunday ? 3 : 1;   // الخميس يشمل نهاية الأسبوع، والأحد يستدركها
+  var m = planMailCfg_(c), sum = planIsSummary_(m, T); if (!m.on || (!sum && !planIsAlert_(m, T))) return [];
+  var remind = +c.remind || 0, grace = +c.grace || 0, esc = +c.esc || 0, i;
+  var hz = 1, back = 1;   // المسافة إلى يوم الإرسال التالي والسابق، حتى لا يسقط موعد بينهما
+  while (hz < 7 && !planIsAlert_(m, addD_(T, hz))) hz++;
+  while (back < 7 && !planIsAlert_(m, addD_(T, -back))) back++;
+  var ahead = { weekly: 7, monthly: 30, quarter: 90 }[m.freq] || 7;
   var by = {}; ['people', 'depts', 'kpis', 'ops', 'years'].forEach(function (k) { by[k] = {}; D[k].forEach(function (x) { by[k][x.id] = x; }); });
   var box = {}; D.people.forEach(function (p) { box[p.id] = { late: [], due: [], reads: [], appr: [], ret: [], team: [], go: false }; });
   var put = function (id, sec, txt, go) { if (!box[id]) return; box[id][sec].push(txt); if (go) box[id].go = true; };
@@ -75,16 +100,16 @@ function planMails_(D, T) {
       if (!t.start || t.start > T || (t.due && t.due < T)) return;
       var wk = addD_(T, -dow), key = t.rec === 'daily' ? T : t.rec === 'weekly' ? wk : T.slice(0, 7);
       if ((t.log || {})[key]) return;
-      put(t.ownerId, 'due', t.title + ' (' + { daily: 'اليوم', weekly: 'هذا الأسبوع', monthly: 'هذا الشهر' }[t.rec] + ')', t.rec === 'weekly' && dow === 4); return;
+      put(t.ownerId, 'due', t.title + ' (' + { daily: 'اليوم', weekly: 'هذا الأسبوع', monthly: 'هذا الشهر' }[t.rec] + ')', t.rec === 'weekly' && dow + hz > 6); return;
     }
     if (t.done || !t.due) return; var d = dd_(T, t.due);
     if (d < 0) { put(t.ownerId, 'late', t.title + ' (متأخرة ' + planDays_(-d) + ')', -d <= back); team(t.deptId, t.ownerId, -d, 'مهمة: ' + t.title + ' (متأخرة ' + planDays_(-d) + ')'); }
-    else if (d <= (sunday ? 7 : hz)) put(t.ownerId, 'due', t.title + ' (' + (d === 0 ? 'اليوم' : dmy_(t.due)) + ')', d <= hz);
+    else if (d <= (sum ? ahead : hz)) put(t.ownerId, 'due', t.title + ' (' + (d === 0 ? 'اليوم' : dmy_(t.due)) + ')', d <= hz);
   });
   D.kpis.forEach(function (k) {
     var y = by.years[String(k.year)]; if (!y || y.state !== 'approved') return;
     var dept = (by.ops[k.opId] || {}).deptId, P = planPeriods_(k.freq, +k.year);
-    for (var i = 0; i < P.length; i++) {
+    for (i = 0; i < P.length; i++) {
       var p = P[i]; if (p.e < (y.from || k.year + '-01-01')) continue;
       var r = D.reads.filter(function (x) { return x.kpiId === k.id && x.period === p.k; })[0];
       if (r && (r.status === 'submitted' || r.status === 'approved')) continue;
@@ -105,10 +130,10 @@ function planMails_(D, T) {
   });
   var S = [['late', 'متأخر'], ['due', 'مطلوب'], ['reads', 'قراءات مؤشرات مستحقة'], ['ret', 'قراءات معادة للتصحيح'], ['appr', 'قراءات بانتظار اعتمادك'], ['team', 'تأخر يحتاج متابعتك']], out = [];
   D.people.forEach(function (p) {
-    var b = box[p.id], to = p.email || (p.id === c.adminId ? OWNERS[0] : ''); if (!to || p.off) return;
+    var b = box[p.id], to = p.email || (p.id === c.adminId ? OWNERS[0] : ''); if (!to || p.off || m.off.indexOf(p.id) >= 0) return;
     var n = 0, body = []; S.forEach(function (s) { var L = b[s[0]]; if (!L.length) return; n += L.length; body.push(s[1] + ' (' + L.length + '):\n' + L.slice(0, 15).map(function (x) { return '- ' + x; }).join('\n') + (L.length > 15 ? '\n- وغيرها ' + (L.length - 15) : '')); });
-    if (!n || !(b.go || sunday)) return;
-    out.push({ to: to, subject: (sunday ? 'ملخص الأسبوع' : 'تذكير') + ': الخطة التشغيلية، ' + dmy_(T), body: p.name + '\n\n' + body.join('\n\n') + '\n\nافتح «مهامي»: ' + PLAN_URL + '#mine\n\nرسالة آلية من ' + PLAN_NAME });
+    if (!n || !(b.go || sum)) return;
+    out.push({ to: to, subject: (sum ? { weekly: 'ملخص الأسبوع', monthly: 'ملخص الشهر', quarter: 'ملخص الربع' }[m.freq] : 'تذكير') + ': الخطة التشغيلية، ' + dmy_(T), body: p.name + '\n\n' + body.join('\n\n') + '\n\nافتح «مهامي»: ' + PLAN_URL + '#mine\n\nرسالة آلية من ' + PLAN_NAME });
   });
   return out;
 }
