@@ -83,21 +83,22 @@
   var DRIVE_URL = 'https://script.google.com/macros/s/AKfycbxhjzJ2chzEdSpHiwFJmUO9URXs4ON8uC6q_D-s4IXumYyzt7bmIOjftMLQ9xxvsAWlXw/exec';
   function drive(body) {
     return cur.getIdToken().then(function (t) { body.token = t; body.app = 'plan'; return fetch(DRIVE_URL, { method: 'POST', body: JSON.stringify(body) }); })
-      .then(function (r) { return r.json(); }).then(function (j) { if (!j || j.error) throw new Error(j && j.error === 'bad_type' ? 'المسموح: ملف PDF أو صورة' : j && j.error === 'bad_size' ? 'الملف أكبر من 16 ميجابايت' : 'تعذر رفع الملف. أعد المحاولة أو أضف رابطًا.'); return j; });
+      .then(function (r) { return r.json(); }).then(function (j) { if (!j || j.error) throw new Error(j && j.error === 'bad_type' ? 'نوع الملف غير مدعوم. المسموح: صور وPDF ووورد وإكسل وباوربوينت' : j && j.error === 'not_yours' ? 'هذا المؤشر أو المهمة ليس ضمن صلاحيتك' : j && j.error === 'bad_size' ? 'الملف أكبر من 16 ميجابايت' : 'تعذر رفع الملف. أعد المحاولة أو أضف رابطًا.'); return j; });
   }
   function b64(blob) { return new Promise(function (ok, no) { var r = new FileReader(); r.onload = function () { ok(String(r.result).split(',')[1] || ''); }; r.onerror = function () { no(r.error); }; r.readAsDataURL(blob); }); }
+  var XT = {pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',heic:'image/heic',doc:'application/msword',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',xls:'application/vnd.ms-excel',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',ppt:'application/vnd.ms-powerpoint',pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation'};
   var ASSETS = {
-    upload: function (blob) {
-      if (!/^(application\/pdf|image\/)/.test(blob.type || '')) return Promise.reject(new Error('المسموح: ملف PDF أو صورة'));
+    upload: function (blob, to) {
+      var type = XT[(blob.name || '').split('.').pop().toLowerCase()] || blob.type || '';
       if (blob.size > 16 * 1024 * 1024) return Promise.reject(new Error('الملف أكبر من 16 ميجابايت'));
-      return b64(blob).then(function (d) { return drive({ action: 'upload', name: blob.name || 'شاهد', type: blob.type, data: d }); });
+      return b64(blob).then(function (d) { return drive({ action: 'upload', name: blob.name || 'شاهد', type: type, data: d, kpi: to && to.kpi, task: to && to.task, label: to && to.label }); });
     }
   };
   /* رسائل الدخول باسم الجمعية؛ وحتى تُنشر الخدمة تُستخدم رسائل Firebase */
   function svc(body) { return fetch(DRIVE_URL, { method: 'POST', body: JSON.stringify(body) }).then(function (r) { return r.json(); }).then(function (j) { if (!j || j.error) throw new Error('svc'); }); }
   function mailReset(e) { return DRIVE_URL ? svc({ action: 'link', email: e }) : auth.sendPasswordResetEmail(e); }
   function mailVerify(u) { return DRIVE_URL ? u.getIdToken().then(function (t) { return svc({ action: 'verify', token: t }); }) : u.sendEmailVerification(); }
-  function service() { if (!DRIVE_URL) return Promise.resolve(null); return drive({ action: 'ping' }).then(function (j) { window.PLAN_FB.mail = !!j.mail; return j.plan ? ASSETS : null; }).catch(function () { return null; }); }
+  function service() { if (!DRIVE_URL) return Promise.resolve(null); return drive({ action: 'ping' }).then(function (j) { window.PLAN_FB.mail = !!j.mail; return j.v >= 3 ? ASSETS : null; }).catch(function () { return null; }); }
 
   /* ---------- شاشة الدخول ---------- */
   var css = '#fbl{position:fixed;inset:0;z-index:9999;background:#eef5f4;display:flex;align-items:center;justify-content:center;padding:18px;overflow:auto;font-family:"IBM Plex Sans Arabic",Tahoma,sans-serif;direction:rtl;color:#1d2b2a}' +

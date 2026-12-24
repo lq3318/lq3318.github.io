@@ -18,8 +18,9 @@ function setupPlan() {
   planBackup_(D, T);
   MailApp.sendEmail({ to: me, name: PLAN_NAME, subject: 'تم تفعيل التذكير: ' + PLAN_NAME,
     body: 'فُعّل التذكير بالبريد. يحدد مدير النظام موعده ومن يصله من: الإعدادات، التذكير بالبريد.\n\nالموظفون:\n- ' + L.join('\n- ') + '\n\n' + PLAN_URL });
-  planState_({ v: 2, ready: T });
-  Logger.log('تم: التذكير مفعّل، وأُرسلت رسالة تأكيد إلى ' + me);
+  planFolders_(D);
+  planState_({ v: 3, ready: T });
+  Logger.log('تم: التذكير مفعّل، ومجلدات الشواهد جاهزة في درايف، وأُرسلت رسالة تأكيد إلى ' + me);
 }
 
 /* =====================================================================
@@ -27,7 +28,7 @@ function setupPlan() {
    ===================================================================== */
 var PLAN_NAME = 'مؤشري';
 var PLAN_URL = 'https://lq3318.github.io/';
-var PLAN_FILES = 'منصة الخطة — الشواهد';
+var PLAN_FILES = 'منصة الخطة — الشواهد';   // المجلد القديم، تُنقل ملفاته إلى مجلدات المؤشرات
 var PLAN_BACKUPS = 'منصة الخطة — النسخ الاحتياطية';
 var PLAN_COLS = ['cfg', 'years', 'depts', 'people', 'goals', 'guide', 'ops', 'kpis', 'reads', 'inits', 'tasks', 'meets'];
 function planDays_(n) { return n === 1 ? 'يومًا واحدًا' : n === 2 ? 'يومين' : n % 100 >= 3 && n % 100 <= 10 ? n + ' أيام' : n + ' يومًا'; }
@@ -39,6 +40,7 @@ function planDaily() {
   var T = planToday_(), dow = pd_(T).getDay(), P = PropertiesService.getScriptProperties(), D = null;
   var hour = +Utilities.formatDate(new Date(), 'Asia/Riyadh', 'H');
   if (dow === 4 && P.getProperty('backup') !== T) try { D = planData_(); planBackup_(D, T); P.setProperty('backup', T); } catch (e) { Logger.log('النسخة الاحتياطية: ' + e); }
+  if (P.getProperty('folders') !== T) try { P.setProperty('folders', T); D = D || planData_(); planFolders_(D); } catch (e) { Logger.log('المجلدات: ' + e); }
   var m = planMailCfg_(getDoc_('plan/main/cfg', 'main') || {});
   if (!m.on || hour < m.hour || hour > m.hour + 2 || P.getProperty('sent') === T) return;
   var sum = planIsSummary_(m, T); if (!sum && !planIsAlert_(m, T)) return;
@@ -46,7 +48,7 @@ function planDaily() {
   var n = 0; planMails_(D || planData_(), T).forEach(function (x) {
     try { MailApp.sendEmail({ to: x.to, subject: x.subject, body: x.body, name: PLAN_NAME }); n++; } catch (e) { Logger.log(x.to + ': ' + e); }
   });
-  planState_({ v: 2, ready: T, last: T, n: n });
+  planState_({ v: 3, ready: T, last: T, n: n });
 }
 /* إعدادات التذكير، والقيم الافتراضية: ملخص كل أحد السابعة صباحًا وتنبيهات في أيام العمل */
 function planMailCfg_(c) {
@@ -140,6 +142,71 @@ function planMails_(D, T) {
   return out;
 }
 
+/* ===== مجلدات الشواهد في Google Drive =====
+   مؤشري - شواهد خطة 2026 ← 02 - الدعم المؤسسي ← 01 - اسم المؤشر
+   يُحفظ رقم كل مجلد، فإذا تغيّر الاسم أو الترتيب في المنصة تغيّر اسم المجلد نفسه ولم يُنشأ غيره */
+function safe_(s) { return String(s).replace(/[\\\/:*?"<>|\n\r]+/g, '-').trim(); }
+function byN_(a, b) { return (a.n || 0) - (b.n || 0); }
+function planFolder_(key, name, parent) {
+  var P = PropertiesService.getScriptProperties(), id = P.getProperty('f:' + key), f = null;
+  name = safe_(name).slice(0, 150);
+  if (id) try { f = DriveApp.getFolderById(id); if (f.isTrashed()) f = null; } catch (e) { f = null; }
+  if (!f) { var it = parent.getFoldersByName(name); while (it.hasNext() && !f) { var x = it.next(); if (!x.isTrashed()) f = x; } }
+  if (!f) f = parent.createFolder(name);
+  if (f.getName() !== name) f.setName(name);
+  if (f.getId() !== id) P.setProperty('f:' + key, f.getId());
+  return f;
+}
+function planDeptFolder_(D, year, dept) {
+  var L = D.depts.slice().sort(byN_), i = L.map(function (d) { return d.id; }).indexOf(dept);
+  var root = planFolder_('y:' + year, 'مؤشري - شواهد خطة ' + year, DriveApp.getRootFolder());
+  return planFolder_('d:' + year + ':' + (i < 0 ? '' : dept), i < 0 ? 'بلا إدارة' : pad_(i + 1) + ' - ' + L[i].name, root);
+}
+/* مؤشرات الإدارة في سنة، بترتيبها في الخطة */
+function planDeptKpis_(D, year, dept) {
+  var out = [];
+  D.ops.filter(function (o) { return String(o.year) === String(year) && o.deptId === dept; }).sort(byN_).forEach(function (o) {
+    out = out.concat(D.kpis.filter(function (k) { return k.opId === o.id; }).sort(byN_));
+  });
+  return out;
+}
+function planKpiFolder_(D, k, dept, parent) {
+  var i = planDeptKpis_(D, k.year, dept).map(function (x) { return x.id; }).indexOf(k.id);
+  return planFolder_('k:' + k.id, pad_(i + 1) + ' - ' + k.name, parent || planDeptFolder_(D, k.year, dept));
+}
+/* مجلد الملف المرفوع، بعد التأكد أن المؤشر أو المهمة ضمن صلاحية الموظف */
+function planTarget_(q, u) {
+  var a = u.acc, may = function (owner, dept) { return a.role === 'admin' || (owner && owner === a.personId) || (['manager', 'quality'].indexOf(a.role) >= 0 && (a.depts || []).indexOf(dept) >= 0); };
+  var D = {}; ['depts', 'ops', 'kpis'].forEach(function (c) { D[c] = listCol_('plan/main/' + c); });
+  var lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try {
+    if (q.kpi) {
+      var k = D.kpis.filter(function (x) { return x.id === q.kpi; })[0]; if (!k) throw new Error('not_found');
+      var o = D.ops.filter(function (x) { return x.id === k.opId; })[0] || {};
+      if (!may(k.ownerId, o.deptId)) throw new Error('not_yours');
+      return planKpiFolder_(D, k, o.deptId);
+    }
+    var t = q.task ? getDoc_('plan/main/tasks', String(q.task)) : null; if (!t) throw new Error('not_found');
+    if (!may(t.ownerId, t.deptId)) throw new Error('not_yours');
+    var y = t.year || planToday_().slice(0, 4), d = planDeptFolder_(D, y, t.deptId);
+    return planFolder_('t:' + q.task, safe_(t.title).slice(0, 90), planFolder_('ts:' + y + ':' + (t.deptId || ''), 'شواهد المهام', d));
+  } finally { lock.releaseLock(); }
+}
+/* ينشئ مجلد كل إدارة وكل مؤشر، ويحدّث الأسماء والترتيب، وينقل ما رُفع قبل هذا التنظيم */
+function planFolders_(D) {
+  var old = {}, it = DriveApp.getFoldersByName(PLAN_FILES);
+  while (it.hasNext()) { var fs = it.next().getFiles(); while (fs.hasNext()) { var x = fs.next(); old[x.getId()] = x; } }
+  D.years.forEach(function (y) {
+    D.depts.slice().sort(byN_).forEach(function (d) {
+      var df = planDeptFolder_(D, y.id, d.id);
+      planDeptKpis_(D, y.id, d.id).forEach(function (k) {
+        var kf = planKpiFolder_(D, k, d.id, df);
+        D.reads.forEach(function (r) { if (r.kpiId === k.id) (r.files || []).forEach(function (f) { if (old[f.id]) old[f.id].moveTo(kf); }); });
+      });
+    });
+  });
+}
+
 function doPost(e) {
   var out;
   try {
@@ -147,8 +214,8 @@ function doPost(e) {
     if (q.action === 'link') { planLinkRequest_(q.email); return json_({ ok: true }); }
     if (q.action === 'verify') { var w = signedAny_(q.token); if (!w.verified) planLink_(w.email, 'VERIFY_EMAIL'); return json_({ ok: true }); }
     var u = planVerify_(q.token);
-    if (q.action === 'upload') out = upload_(q, u, PLAN_FILES);
-    else if (q.action === 'ping') out = { ok: true, plan: true, mail: ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'planDaily'; }) };
+    if (q.action === 'upload') out = upload_(q, u);
+    else if (q.action === 'ping') out = { ok: true, plan: true, v: 3, mail: ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'planDaily'; }) };
     else throw new Error('bad_action');
   } catch (err) { out = { error: String(err && err.message || err) }; }
   return json_(out);
@@ -187,22 +254,22 @@ function planLink_(email, type) {
   var h = '<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;background:#f3f6f6;padding:24px;color:#16302e"><div style="max-width:460px;margin:auto;background:#fff;border:1px solid #e0e8e7;border-radius:12px;padding:26px;font-size:16px;line-height:1.8"><p style="margin:0;color:#566a68">' + ORG + '</p><h2 style="margin:4px 0 14px;font-size:22px">' + PLAN_NAME + '</h2><p style="margin:-10px 0 16px;color:#566a68">متابعة الخطة التشغيلية ومؤشراتها</p><p style="margin:0 0 20px">' + d + '</p><p style="margin:0 0 20px"><a href="' + url + '" style="display:inline-block;background:#0b6764;color:#fff;text-decoration:none;padding:12px 26px;border-radius:9px;font-weight:bold">' + t + '</a></p><p style="margin:0;color:#566a68;font-size:14px">إن لم تطلب هذه الرسالة فتجاهلها، ولن يتغير شيء في حسابك.</p></div></div>';
   MailApp.sendEmail({ to: email, name: ORG, subject: t + ': ' + PLAN_NAME, body: PLAN_NAME + '\n' + ORG + '\n\n' + d + '\n' + url + '\n\nإن لم تطلب هذه الرسالة فتجاهلها.', htmlBody: h });
 }
-function upload_(q, u, dir) {
+function upload_(q, u) {
   var type = String(q.type || '');
-  if (!/^(application\/pdf|image\/)/.test(type)) throw new Error('bad_type');
+  if (!/^(image\/[\w.+-]+|application\/(pdf|msword|vnd\.ms-excel|vnd\.ms-powerpoint|vnd\.openxmlformats-officedocument\.[\w.]+))$/.test(type)) throw new Error('bad_type');
   var bytes = Utilities.base64Decode(String(q.data || ''));
   if (!bytes.length || bytes.length > 16 * 1024 * 1024) throw new Error('bad_size');
-  var name = String(q.name || 'ملف').replace(/[\\\/:*?"<>|]+/g, '-').slice(0, 120);
-  var file = folder_(dir).createFile(Utilities.newBlob(bytes, type, name));
+  var label = safe_(q.label || '').slice(0, 60), name = (label ? label + ' - ' : '') + safe_(q.name || 'ملف').slice(-120);
+  var file = planTarget_(q, u).createFile(Utilities.newBlob(bytes, type, name));
   file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   file.setDescription('جمعية تحفيظ القرآن الكريم بالليث');
   return { id: file.getId(), url: 'https://drive.google.com/file/d/' + file.getId() + '/view', sizeBytes: bytes.length, contentType: type };
 }
 function planVerify_(token) {
   var u = signed_(token);
-  if (OWNERS.indexOf(u.email) >= 0) return u;
+  if (OWNERS.indexOf(u.email) >= 0) { u.acc = { role: 'admin', depts: [] }; return u; }
   var a = getDoc_('plan/main/access', u.email);
-  if (a && a.off !== true && a.role !== 'viewer') return u;
+  if (a && a.off !== true && a.role !== 'viewer') { u.acc = a; return u; }
   throw new Error('not_staff');
 }
 function signed_(token) {
