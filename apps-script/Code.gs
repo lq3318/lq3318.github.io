@@ -90,6 +90,8 @@ function planMails_(D, T) {
   while (back < 7 && !planIsAlert_(m, addD_(T, -back))) back++;
   var ahead = { weekly: 7, monthly: 30, quarter: 90 }[m.freq] || 7;
   var by = {}; ['people', 'depts', 'kpis', 'ops', 'years'].forEach(function (k) { by[k] = {}; D[k].forEach(function (x) { by[k][x.id] = x; }); });
+  /* مسار الاعتماد الذي يحدده مدير النظام: من يعتمد في كل مرحلة */
+  var flow = c.flow && c.flow.length ? c.flow.map(function (x) { return x.who || []; }) : ['quality', 'advisor'].map(function (r) { return D.people.filter(function (p) { return p.role === r && !p.off; }).map(function (p) { return p.id; }); });
   var box = {}; D.people.forEach(function (p) { box[p.id] = { late: [], due: [], reads: [], appr: [], ret: [], ok: [], team: [], go: false }; });
   var put = function (id, sec, txt, go) { if (!box[id]) return; box[id][sec].push(txt); if (go) box[id].go = true; };
   var boss = function (dept, owner) { var m = (by.depts[dept] || {}).managerId; if (m && m !== owner && by.people[m]) return m; var x = D.people.filter(function (p) { return p.role === 'exec' && !p.off; })[0]; return x && x.id !== owner ? x.id : ''; };
@@ -112,7 +114,7 @@ function planMails_(D, T) {
     for (i = 0; i < P.length; i++) {
       var p = P[i]; if (p.e < (y.from || k.year + '-01-01')) continue;
       var r = D.reads.filter(function (x) { return x.kpiId === k.id && x.period === p.k; })[0];
-      if (r && ['submitted', 'reviewed', 'approved'].indexOf(r.status) >= 0) continue;
+      if (r && (r.status === 'submitted' || r.status === 'approved')) continue;
       var open = addD_(p.e, -remind); if (open > T) break;
       if (r && r.status === 'returned') break;
       var lim = addD_(p.e, grace), n = dd_(T, lim), late = n < 0, own = by.people[k.ownerId] ? k.ownerId : '', mg = (by.depts[dept] || {}).managerId;
@@ -125,8 +127,7 @@ function planMails_(D, T) {
   });
   D.reads.forEach(function (r) {
     var k = by.kpis[r.kpiId]; if (!k) return; var h = (r.hist || [])[(r.hist || []).length - 1] || {}, fresh = dd_(h.at || r.at || T, T) <= back;
-    var who = { submitted: 'quality', reviewed: 'advisor' }[r.status];
-    if (who) D.people.forEach(function (p) { if (p.role === who) put(p.id, 'appr', k.name, fresh); });
+    if (r.status === 'submitted') flow[Math.min(+r.stage || 0, flow.length - 1)].forEach(function (id) { put(id, 'appr', k.name, fresh); });
     if (r.status === 'returned' || (r.status === 'approved' && (fresh || (sum && dd_(r.appAt || r.at || T, T) <= ahead)))) { var ok = r.status === 'approved', mg = (by.depts[(by.ops[k.opId] || {}).deptId] || {}).managerId; [k.ownerId, mg].filter(function (x, i, a) { return x && a.indexOf(x) === i; }).forEach(function (x) { put(x, ok ? 'ok' : 'ret', k.name + (!ok && r.review ? ': ' + r.review : ''), fresh); }); }
   });
   var S = [['late', 'متأخر'], ['due', 'مطلوب'], ['reads', 'قراءات مؤشرات مستحقة'], ['ret', 'قراءات معادة للتصحيح'], ['appr', 'قراءات بانتظار اعتمادك'], ['ok', 'مؤشرات تم قبولها'], ['team', 'تأخر يحتاج متابعتك']], out = [];
