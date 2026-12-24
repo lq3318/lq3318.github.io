@@ -1,5 +1,5 @@
 /**
- * منصة الخطة التشغيلية — خدمة Google مستقلة (لا علاقة لها بخدمة الأوقاف)
+ * مؤشري: منصة الخطة التشغيلية — خدمة Google مستقلة (لا علاقة لها بخدمة الأوقاف)
  * التذكير بالبريد، وحفظ الشواهد في Google Drive، ونسخة احتياطية أسبوعية.
  */
 var PROJECT = 'waqf-laith';
@@ -25,7 +25,7 @@ function setupPlan() {
 /* =====================================================================
    منصة الخطة التشغيلية: التذكير اليومي والنسخة الاحتياطية الأسبوعية
    ===================================================================== */
-var PLAN_NAME = 'منصة الخطة التشغيلية';
+var PLAN_NAME = 'مؤشري';
 var PLAN_URL = 'https://lq3318.github.io/';
 var PLAN_FILES = 'منصة الخطة — الشواهد';
 var PLAN_BACKUPS = 'منصة الخطة — النسخ الاحتياطية';
@@ -133,7 +133,7 @@ function planMails_(D, T) {
     var b = box[p.id], to = p.email || (p.id === c.adminId ? OWNERS[0] : ''); if (!to || p.off || m.off.indexOf(p.id) >= 0) return;
     var n = 0, body = []; S.forEach(function (s) { var L = b[s[0]]; if (!L.length) return; n += L.length; body.push(s[1] + ' (' + L.length + '):\n' + L.slice(0, 15).map(function (x) { return '- ' + x; }).join('\n') + (L.length > 15 ? '\n- وغيرها ' + (L.length - 15) : '')); });
     if (!n || !(b.go || sum)) return;
-    out.push({ to: to, subject: (sum ? { weekly: 'ملخص الأسبوع', monthly: 'ملخص الشهر', quarter: 'ملخص الربع' }[m.freq] : 'تذكير') + ': الخطة التشغيلية، ' + dmy_(T), body: p.name + '\n\n' + body.join('\n\n') + '\n\nافتح «مهامي»: ' + PLAN_URL + '#mine\n\nرسالة آلية من ' + PLAN_NAME });
+    out.push({ to: to, subject: 'مؤشري: ' + (sum ? { weekly: 'ملخص الأسبوع', monthly: 'ملخص الشهر', quarter: 'ملخص الربع' }[m.freq] : 'تذكير') + '، ' + dmy_(T), body: p.name + '\n\n' + body.join('\n\n') + '\n\nافتح «مهامي»: ' + PLAN_URL + '#mine\n\nرسالة آلية من منصة مؤشري، ' + ORG });
   });
   return out;
 }
@@ -181,8 +181,8 @@ function planLink_(email, type) {
   if (!ver && !(idt_(':lookup', { email: [email] }).users || []).length) idt_('', { email: email, emailVerified: true });
   var code = /[?&]oobCode=([^&]+)/.exec(idt_(':sendOobCode', { requestType: type, email: email, returnOobLink: true }).oobLink)[1];
   var url = PLAN_URL + '?m=' + (ver ? 'v' : 'r') + '&c=' + code;
-  var t = ver ? 'تأكيد البريد' : 'تعيين كلمة المرور', d = ver ? 'اضغط الزر لتأكيد بريدك، ثم ادخل إلى المنصة.' : 'اضغط الزر لتعيين كلمة المرور التي تدخل بها المنصة ببريدك. الرابط صالح لمدة ساعة.';
-  var h = '<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;background:#f3f6f6;padding:24px;color:#16302e"><div style="max-width:460px;margin:auto;background:#fff;border:1px solid #e0e8e7;border-radius:12px;padding:26px;font-size:16px;line-height:1.8"><p style="margin:0;color:#566a68">' + ORG + '</p><h2 style="margin:4px 0 14px;font-size:22px">' + PLAN_NAME + '</h2><p style="margin:0 0 20px">' + d + '</p><p style="margin:0 0 20px"><a href="' + url + '" style="display:inline-block;background:#0b6764;color:#fff;text-decoration:none;padding:12px 26px;border-radius:9px;font-weight:bold">' + t + '</a></p><p style="margin:0;color:#566a68;font-size:14px">إن لم تطلب هذه الرسالة فتجاهلها، ولن يتغير شيء في حسابك.</p></div></div>';
+  var t = ver ? 'تأكيد البريد' : 'تعيين كلمة المرور', d = ver ? 'اضغط الزر لتأكيد بريدك، ثم ادخل إلى المنصة.' : 'اضغط الزر لتعيين كلمة المرور التي تدخل بها منصة مؤشري ببريدك. الرابط صالح لمدة ساعة.';
+  var h = '<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;background:#f3f6f6;padding:24px;color:#16302e"><div style="max-width:460px;margin:auto;background:#fff;border:1px solid #e0e8e7;border-radius:12px;padding:26px;font-size:16px;line-height:1.8"><p style="margin:0;color:#566a68">' + ORG + '</p><h2 style="margin:4px 0 14px;font-size:22px">' + PLAN_NAME + '</h2><p style="margin:-10px 0 16px;color:#566a68">متابعة الخطة التشغيلية ومؤشراتها</p><p style="margin:0 0 20px">' + d + '</p><p style="margin:0 0 20px"><a href="' + url + '" style="display:inline-block;background:#0b6764;color:#fff;text-decoration:none;padding:12px 26px;border-radius:9px;font-weight:bold">' + t + '</a></p><p style="margin:0;color:#566a68;font-size:14px">إن لم تطلب هذه الرسالة فتجاهلها، ولن يتغير شيء في حسابك.</p></div></div>';
   MailApp.sendEmail({ to: email, name: ORG, subject: t + ': ' + PLAN_NAME, body: PLAN_NAME + '\n' + ORG + '\n\n' + d + '\n' + url + '\n\nإن لم تطلب هذه الرسالة فتجاهلها.', htmlBody: h });
 }
 function upload_(q, u, dir) {
