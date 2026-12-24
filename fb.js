@@ -1,4 +1,4 @@
-/* مؤشري: منصة الخطة التشغيلية — ربط المنصة بـ Firebase (تسجيل الدخول، قاعدة البيانات، التنزيل)
+/* منصة الخطة التشغيلية — ربط المنصة بـ Firebase (تسجيل الدخول، قاعدة البيانات، التنزيل)
    البيانات في مساحة مستقلة داخل قاعدة بيانات الجمعية: plan/main/... ولا تختلط ببيانات الأوقاف */
 (function () {
   'use strict';
@@ -109,7 +109,6 @@
     '#fbl .lk{display:flex;justify-content:space-between;gap:10px;margin-top:14px;font-size:14px}#fbl a{color:#0f766e;cursor:pointer;text-decoration:underline}#fbl .er{margin:12px 0 0;color:#b42318;font-size:14px;min-height:1em}#fbl .ok{margin:12px 0 0;color:#0f766e;font-size:14px}#fbl .nt{font-size:14px;color:#33504c;line-height:1.7}' +
     '#fbl .pw{position:relative}#fbl .pw input{padding-left:78px}#fbl .eye{position:absolute;left:6px;top:50%;transform:translateY(-50%);min-height:36px;padding:0 10px;border:0;border-radius:8px;background:#eef5f4;color:#0f766e;font:inherit;font-size:14px;font-weight:600;cursor:pointer}' +
     '#fbl .rm{display:flex;align-items:center;gap:8px;margin:12px 0 0;font-size:14px;color:#33504c;cursor:pointer}#fbl .rm input{width:20px;height:20px;margin:0;accent-color:#0f766e}' +
-    '#fbl .hd img.lg{width:104px;height:98px}#fbl .org{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;padding-top:14px;border-top:1px solid #e0e8e7;font-size:14px;color:#33504c}#fbl .org img{width:30px;height:30px;object-fit:contain}' +
     '#fbl .x{float:left;margin:-10px -8px 0 0;border:0;background:none;font-size:26px;line-height:1;color:#5b6f6c;cursor:pointer;padding:6px 10px}';
   function el(h) { var d = document.createElement('div'); d.innerHTML = h; return d.firstElementChild; }
   var root = null;
@@ -120,7 +119,7 @@
       document.body.appendChild(root);
     }
     root.hidden = false;
-    root.innerHTML = '<div class="c"><div class="hd"><img class="lg" src="brand/muashiri.svg" alt=""><h1>مؤشري</h1><p>متابعة الخطة التشغيلية ومؤشراتها</p></div>' + inner + '<div class="org"><img src="brand/mark.png" alt=""><span>جمعية تحفيظ القرآن الكريم بالليث</span></div></div>';
+    root.innerHTML = '<div class="c"><div class="hd"><img src="brand/mark.png" alt=""><h1>الخطة التشغيلية</h1><p>جمعية تحفيظ القرآن الكريم بالليث</p></div>' + inner + '</div>';
   }
   function $(q) { return root.querySelector(q); }
   function pwField(id, label, ac) {
