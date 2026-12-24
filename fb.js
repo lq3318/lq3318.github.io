@@ -80,7 +80,7 @@
     }
   };
   /* خدمة جوجل للجمعية: رفع الشواهد إلى Drive وحالة التذكير بالبريد. تُفعَّل وحدها بعد تحديث الخدمة */
-  var DRIVE_URL = '';   // رابط خدمة الخطة المستقلة، يوضع بعد نشرها
+  var DRIVE_URL = 'https://script.google.com/macros/s/AKfycbxhjzJ2chzEdSpHiwFJmUO9URXs4ON8uC6q_D-s4IXumYyzt7bmIOjftMLQ9xxvsAWlXw/exec';
   function drive(body) {
     return cur.getIdToken().then(function (t) { body.token = t; body.app = 'plan'; return fetch(DRIVE_URL, { method: 'POST', body: JSON.stringify(body) }); })
       .then(function (r) { return r.json(); }).then(function (j) { if (!j || j.error) throw new Error(j && j.error === 'bad_type' ? 'المسموح: ملف PDF أو صورة' : j && j.error === 'bad_size' ? 'الملف أكبر من 16 ميجابايت' : 'تعذر رفع الملف. أعد المحاولة أو أضف رابطًا.'); return j; });
