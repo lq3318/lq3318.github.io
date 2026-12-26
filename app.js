@@ -37,7 +37,8 @@ const isSum=(m,d)=>m.freq==='weekly'?dt(d).getUTCDay()===+m.wday:+d.slice(8)===+
 function nextSum(m){const h=new Date(Date.now()+108e5).getUTCHours();for(let i=h>=+m.hour?1:0;i<100;i++){const d=add(today(),i);if(isSum(m,d))return d}return''}
 
 /* ---------- الصلاحيات ---------- */
-const role=()=>ME?ME.role:'viewer',is=(...r)=>r.includes(role());
+/* حساب الجمعية (المالك) مدير نظام دائمًا مهما تغيرت صلاحية الموظف المرتبط به */
+const role=()=>isOwn&&!PREV?'admin':ME?ME.role:'viewer',is=(...r)=>r.includes(role());
 const myDept=d=>!!ME&&!!d&&(ME.deptId===d||(by('depts',d)||{}).managerId===ME.id);
 const can={
   plan:()=>is('admin','quality'),approvePlan:()=>is('admin','exec'),setup:()=>is('admin'),meet:()=>is('admin','exec','quality','manager'),
@@ -417,7 +418,9 @@ async function reportPdf(m,doc){
 
 /* ---------- الرسم ---------- */
 let busyImp=false;
-function draw(top){if(busyImp||!loaded.has('people')||!loaded.has('cfg'))return;const own=by('people',CFG().adminId),real=isOwn?own:myEmail?D.people.find(p=>p.email===myEmail):null;ME=isOwn&&VIEW&&by('people',VIEW)?by('people',VIEW):real||null;PREV=!!FB&&isOwn&&!!ME&&ME.id!==CFG().adminId;
+/* إذا غُيّرت صلاحية الموظف المرتبط بحساب الجمعية يُربط الحساب بمن صلاحيته مدير النظام */
+function ownFix(){const a=by('people',CFG().adminId);if(!isOwn||!db||!by('cfg','main')||(a&&a.role==='admin'))return;const n=D.people.find(p=>p.role==='admin'&&!p.off);if(!n)return;if(VIEW===n.id)VIEW='';const c={...strip(CFG()),adminId:n.id};local('cfg','main',c);db.collection('cfg').doc('main').set(c).catch(e=>console.warn(e))}
+function draw(top){if(busyImp||!loaded.has('people')||!loaded.has('cfg'))return;ownFix();const own=by('people',CFG().adminId),real=isOwn?own:myEmail?D.people.find(p=>p.email===myEmail):null;ME=isOwn&&VIEW&&by('people',VIEW)?by('people',VIEW):real||null;PREV=!!FB&&isOwn&&!!ME&&ME.id!==CFG().adminId;
   if(!Y||!by('years',Y)){const c=today().slice(0,4);Y=by('years',c)?c:(D.years[0]||{}).id||''}
   $('#org').textContent=CFG().org||'';const f=forP(ME),n=cntP(f);
   $('#who').innerHTML=isOwn?`<select id="vw" data-c="view" aria-label="تجربة المنصة بحساب">${D.people.map(p=>opt(p.id,(p.id===CFG().adminId?'':'كـ ')+p.name,ME&&ME.id)).join('')}</select>`:`<span class="mut">${esc(ME?ME.name:'')}</span>`;
