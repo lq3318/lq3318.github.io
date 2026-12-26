@@ -178,7 +178,7 @@ function agenda(){const K=kY(),a=[];K.filter(k=>{const s=kS(k);return s!=null&&s
 V.meets=()=>{const A=agenda(),L=[...D.meets].sort((a,b)=>a.date<b.date?1:-1);return head('الاجتماعات والقرارات','كل قرار له مسؤول وموعد، ويظهر في مهامه',ySel()+(can.meet()?btn('f','اجتماع جديد',{v:'meet',w:'',i:'plus',c:'pri'}):''))+`<div class="g2"><section class="card"><div class="ch"><h2>سجل الاجتماعات</h2></div>${L.map(m=>`<div class="op"><div class="ot"><h3>${esc(m.title)}</h3><span class="chips">${chip(fd(m.date),'m')}${can.meet()?`<button class="ib" data-a="f" data-v="meet" data-w="${esc(m.id)}" aria-label="تعديل">${ic('edit')}</button>`:''}</span></div>${m.notes?`<p class="mut" style="white-space:pre-wrap">${esc(m.notes)}</p>`:''}${D.tasks.filter(t=>t.meetId===m.id).map(t=>tRow(t,{who:1})).join('')}${can.meet()?`<p style="padding:8px 0">${btn('f','إضافة قرار',{v:'task',w:'|m:'+m.id,i:'plus',c:'sm'})}</p>`:''}</div>`).join('')||'<p class="empty">لم يُسجل اجتماع بعد. ابدأ باجتماع المتابعة الشهري.</p>'}</section><section class="card"><div class="ch"><h2>محاور مقترحة للاجتماع القادم</h2></div>${A.length?`<ul class="pl">${A.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:'<p class="empty">لا محاور عالقة</p>'}</section></div>`};
 
 function summary(){const y=by('years',Y)||{},K=kY(),b=K.filter(k=>{const s=kS(k);return s!=null&&s<+CFG().amber});return[`مؤشري، تقرير ${y.name}: ${CFG().org||''}`,`التاريخ: ${fd(today())}`,`نسبة الإنجاز: ${pc(orgS())}`,`المؤشرات المقيسة: ${K.filter(k=>last(k)).length} من ${K.length}`,'','الأهداف التشغيلية:',...opsY().map(o=>`- ${o.name}: ${pc(opS(o))}`),...(b.length?['','يحتاج تدخلًا:',...b.map(k=>`- ${k.name}: ${pc(kS(k))}${(last(k)||{}).action?'، المعالجة: '+last(k).action:''}`)]:[])].join('\n')}
-V.report=()=>{const y=by('years',Y)||{},K=kY();return head('تقرير الأداء',`${esc(y.name||'')}، حتى ${fd(today())}`,ySel()+btn('xls','ملف إكسل',{i:'dn'})+(FB?btn('print','طباعة'):'')+btn('copy','نسخ الملخص',{i:'cp',c:'pri'}))+
+V.report=()=>{const y=by('years',Y)||{},K=kY();return head('تقرير الأداء',`${esc(y.name||'')}، حتى ${fd(today())}`,ySel()+btn('xls','ملف إكسل',{i:'dn'})+btn('copy','نسخ الملخص',{i:'cp'})+btn('pdf','ملف PDF',{i:'dn',c:'pri'}))+
   `<div class="stk"><section class="card"><div class="tri"><div>نسبة الإنجاز<b>${pc(orgS())}</b></div><div>مؤشرات مقيسة<b>${K.filter(k=>last(k)).length} من ${K.length}</b></div><div>قراءات معتمدة<b>${K.filter(k=>(last(k)||{}).status==='approved').length}</b></div></div></section>
   ${opsY().map(o=>`<section class="card"><div class="ch"><h2>${esc(o.name)}</h2><span class="chips">${chip('وزنه '+nf(o.weight)+'%','y')}${chip(pc(opS(o)),tone(opS(o)))}</span></div><div class="tw"><table><thead><tr><th>المؤشر</th><th>المستهدف</th><th>القراءة</th><th>التحقق</th></tr></thead><tbody>${opK(o).map(k=>{const r=last(k);return`<tr><td>${esc(k.name)}</td><td>${val(k,k.target)}</td><td>${r?val(k,r.value):'—'}</td><td>${chip(pc(kS(k)),tone(kS(k)))}</td></tr>${r&&(r.analysis||r.action)?`<tr class="nt"><td colspan="4" class="mut">${esc(r.analysis||'')}${r.action?(r.analysis?'<br>':'')+'المعالجة: '+esc(r.action):''}</td></tr>`:''}`}).join('')}</tbody></table></div></section>`).join('')||'<section class="card"><p class="empty">لا أهداف لهذه السنة</p></section>'}</div>`};
 
@@ -296,7 +296,7 @@ async function syncAccess(){const w={};for(const p of D.people)if(p.email)w[p.em
 async function restore(o,say){if(!o||!Array.isArray(o.people)||!Array.isArray(o.kpis)||!Array.isArray(o.cfg)||!o.cfg.length)throw Error('هذا ليس ملف بيانات المنصة');let n=0;const L=[];for(const c of COLS)if(c!=='access')for(const x of o[c]||[])if(!(c==='reads'&&locked(by('reads',x.id))))L.push([c,c==='reads'&&locked(x)&&by('reads',x.id)?{...x,status:'submitted',stage:0,done:[]}:x]);
   for(let i=0;i<L.length;i+=10){await Promise.all(L.slice(i,i+10).map(([c,x])=>put(c,x.id,strip(x))));n=Math.min(L.length,i+10);say(`حُفظ ${n} من ${L.length}`)}await syncAccess()}
 let tt;function toast(m){const e=$('#toast');e.textContent=m;e.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>e.classList.remove('on'),2800)}
-const FILE=async(name,data)=>{if(!dl)return toast('التنزيل غير متاح في هذا العرض');try{await dl.save({filename:name,data});toast('تم التنزيل')}catch(e){if(!e||e.code!=='declined')toast('تعذر التنزيل')}};
+const FILE=async(name,data)=>{if(!dl)return toast('التنزيل غير متاح في هذا العرض');try{await dl.save({filename:name,data});toast('تم حفظ الملف')}catch(e){if(!e||e.code!=='declined')toast('تعذر التنزيل')}};
 const lib=u=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=u;s.onload=ok;s.onerror=no;document.head.append(s)});
 const A={
  me(){VIEW='';drawer=null;draw()},
@@ -308,7 +308,7 @@ const A={
  async approve(v){const r=by('reads',v);if(!r||!can.approve(r))return;if(!hasEv(r))return toast('لا تُعتمد قراءة بلا شاهد. أعدها للتصحيح');const n=stg(r),F=FLOW(),end=n>=F.length-1,x={...strip(r),review:'',rvBy:'',done:[...(r.done||[]),{name:F[n].name,by:ME.id,at:today()}],...(end?{status:'approved',appBy:ME.id,appAt:today()}:{status:'submitted',stage:n+1}),hist:[...(r.hist||[]),{at:today(),by:ME.id,t:'اعتماد: '+F[n].name}].slice(-20)};
   try{await save('reads',v,x,end?'اعتُمدت نهائيًا، وظهر القبول للإدارة':'اعتُمدت، وانتقلت إلى '+F[n+1].name)}catch(e){console.warn(e);toast(/permission/i.test((e.code||'')+e.message)?'قواعد الحماية لم تُحدَّث بعد. أبلغ مدير النظام':PREV?'هذه معاينة فقط':'تعذر الحفظ')}draw()},
  async approvePlan(){const y=by('years',Y),b=checks(Y).filter(c=>c[0]==='r').length;if(b)return toast(`أكمل النقاط اللازمة أولًا (${b})`);if(!can.approvePlan())return;try{await save('years',Y,{...strip(y),state:'approved',at:today(),by:ME.id},'اعتُمدت الخطة، وبدأت المتابعة')}catch(e){toast('تعذر الحفظ')}draw()},
- print(){window.print()},signout(){FB.signOut()},pw(){FB.passwordDialog()},
+ async pdf(){if(A.busy)return;A.busy=1;toast('جارٍ التجهيز…');try{await FILE(`تقرير الأداء ${Y}.pdf`,await reportPdf())}catch(e){console.warn(e);toast('تعذر تجهيز الملف')}A.busy=0},signout(){FB.signOut()},pw(){FB.passwordDialog()},
  async copy(){try{await navigator.clipboard.writeText(summary());toast('نُسخ الملخص')}catch(e){toast('تعذر النسخ')}},
  async xls(){toast('جارٍ التجهيز…');try{if(!window.XLSX)await lib('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');const X=XLSX,wb=X.utils.book_new();wb.Workbook={Views:[{RTL:true}]};const sh=(n,r,w)=>{const s=X.utils.aoa_to_sheet(r);s['!cols']=w.map(x=>({wch:x}));X.utils.book_append_sheet(wb,s,n)};
    sh('المؤشرات',[['الهدف الاستراتيجي','الهدف التشغيلي','وزن الهدف %','المؤشر','الوحدة','خط الأساس','المستهدف','وزن المؤشر %','القراءة','الفترة','نسبة التحقق %','الحالة','التحليل','المعالجة','المسؤول'],...kY().map(k=>{const o=kOp(k),r=last(k),s=kS(k);return[(by('goals',o.goalId)||{}).name,o.name,+o.weight,k.name,k.unit,+k.base,+k.target,+k.weight,r?+r.value:'',r?r.p.l:'',s==null?'':+s.toFixed(2),r?stT(r)[0]:'لم يُقَس',r?r.analysis:'',r?r.action:'',pn(k.ownerId)]})],[30,30,11,38,9,11,11,12,10,14,13,16,40,40,22]);
@@ -318,6 +318,47 @@ const A={
    await FILE(`تقرير الخطة التشغيلية ${Y}.xlsx`,new Uint8Array(X.write(wb,{bookType:'xlsx',type:'array'})))}catch(e){console.warn(e);toast('تعذر تجهيز الملف')}},
  async backup(){const o={type:'plan-backup',v:1,at:today()};COLS.forEach(c=>o[c]=D[c]);await FILE(`نسخة احتياطية ${today()}.json`,JSON.stringify(o))}
 };
+
+/* ---------- تقرير PDF ----------
+   تُرسم الصفحات على لوحة بخط المنصة ثم تُجمع في ملف واحد، لأن طباعة المتصفح لا تعمل في التطبيق المثبت على الآيفون */
+async function reportPdf(){
+  const W=595,H=842,M=36,S=2.6,FB0=H-44,C={ink:'#16302e',mute:'#566a68',line:'#dfe8e7',pri:'#0b6764',tint:'#eef5f4',g:'#1d7a46',a:'#8f5b00',r:'#b3261e',m:'#566a68',gt:'#e7f4ec',at:'#fdf3e1',rt:'#fbeceb',mt:'#eef2f1'},FN='"IBM Plex Sans Arabic",system-ui,sans-serif';
+  try{await Promise.race([Promise.all([400,600,700].map(w=>document.fonts.load(w+' 16px "IBM Plex Sans Arabic"','تقرير الأداء 2026%'))),new Promise(r=>setTimeout(r,4000))])}catch(e){}
+  const im=new Image();await new Promise(r=>{im.onload=im.onerror=r;im.src='brand/mark.png'});
+  const y=by('years',Y)||{},K=kY(),O=opsY(),pages=[];let c,Yp=0;
+  const T=(t,x,yy,z,w=400,col=C.ink,al='right')=>{c.font=`${w} ${z}px ${FN}`;c.fillStyle=col;c.textAlign=al;c.fillText(t,x,yy)};
+  const wrap=(t,w,z,wt=400)=>{c.font=`${wt} ${z}px ${FN}`;const out=[];for(const para of String(t).split('\n')){let l='';for(let q of para.split(/\s+/).filter(Boolean)){if(l&&c.measureText(l+' '+q).width>w){out.push(l);l=''}while(c.measureText(q).width>w&&q.length>1){let n=q.length-1;while(n>1&&c.measureText(q.slice(0,n)).width>w)n--;out.push(q.slice(0,n));q=q.slice(n)}l=l?l+' '+q:q}if(l)out.push(l)}return out};
+  const box=(x,yy,w,h,r,col)=>{c.beginPath();c.moveTo(x+r,yy);c.arcTo(x+w,yy,x+w,yy+h,r);c.arcTo(x+w,yy+h,x,yy+h,r);c.arcTo(x,yy+h,x,yy,r);c.arcTo(x,yy,x+w,yy,r);c.closePath();c.fillStyle=col;c.fill()};
+  const pill=(t,xc,yb,s)=>{const k=tone(s);box(xc-21,yb-11,42,15.5,7.7,C[k+'t']);T(t,xc,yb,9.5,600,C[k],'center')};
+  const hr=(yy,col=C.line)=>{c.fillStyle=col;c.fillRect(M,yy,W-2*M,.7)};
+  const mark=(x,yy,h)=>{const e=document.querySelector('.wm');if(!e)return 0;const k=h/1570;c.save();c.translate(x,yy);c.scale(k,k);c.translate(-30,1030);c.lineCap='round';for(const n of e.children){const v=a=>n.getAttribute(a),col=/bar/.test(v('fill')+v('stroke'))?'#D99B4C':'#0b5a57';c.fillStyle=c.strokeStyle=col;if(n.tagName==='path')c.fill(new Path2D(v('d')));else if(n.tagName==='circle'){c.beginPath();c.arc(+v('cx'),+v('cy'),+v('r'),0,7);c.fill()}else if(n.tagName==='polyline'){c.lineWidth=+v('stroke-width');c.beginPath();v('points').split(' ').forEach((q,i)=>{const[a,b]=q.split(',');i?c.lineTo(a,b):c.moveTo(a,b)});c.stroke()}}c.restore()};
+  const page=()=>{const cv=document.createElement('canvas');cv.width=Math.round(W*S);cv.height=Math.round(H*S);c=cv.getContext('2d');c.scale(S,S);c.fillStyle='#fff';c.fillRect(0,0,W,H);c.direction='rtl';c.textBaseline='alphabetic';pages.push(cv);
+    const a=pages.length===1,h=a?46:26,ty=a?30:24;if(im.width)c.drawImage(im,W-M-h*im.width/im.height,ty,h*im.width/im.height,h);
+    const tx=W-M-h*(im.width?im.width/im.height:0)-10;if(a){T(CFG().org||'',tx,ty+21,12.5,600);T('منصة متابعة الخطة التشغيلية',tx,ty+37,9.5,400,C.mute);mark(M,ty+2,40)}else{T(`تقرير الأداء، ${y.name||''}`,tx,ty+17,10,600);mark(M,ty,25)}
+    Yp=ty+h+(a?14:10);hr(Yp,C.pri);Yp+=a?34:22};
+  const need=h=>{if(Yp+h>FB0){page();return true}return false};
+  page();
+  T('تقرير الأداء',W-M,Yp,21,700);const td=today();T(`${y.name||''}، حتى ${+td.slice(8)} ${MN[+td.slice(5,7)-1]} ${td.slice(0,4)}`,W-M,Yp+19,10.5,400,C.mute);Yp+=36;
+  const meas=K.filter(k=>last(k)),cnt=t=>K.filter(k=>kS(k)!=null&&tone(kS(k))===t).length,cells=[['نسبة الإنجاز',pc(orgS()),C[tone(orgS())]],['مؤشرات مقيسة',`${meas.length} من ${K.length}`],['قراءات معتمدة',`${K.filter(k=>(last(k)||{}).status==='approved').length} من ${K.length}`],['على المسار',String(cnt('g')),C.g],['يحتاج متابعة',String(cnt('a')),C.a],['متعثر',String(cnt('r')),C.r]];
+  box(M,Yp,W-2*M,58,8,C.tint);cells.forEach((x,i)=>{const cw=(W-2*M)/6,xc=W-M-cw*(i+.5);T(x[0],xc,Yp+21,9,400,C.mute,'center');T(x[1],xc,Yp+43,15,700,x[2]||C.ink,'center')});Yp+=84;
+  if(O.length){T('الأهداف التشغيلية',W-M,Yp,13,700);Yp+=16;
+    for(const o of O){const n=wrap(o.name,250,10),h=Math.max(1,n.length)*14+8;need(h);n.forEach((l,i)=>T(l,W-M,Yp+10+i*14,10));const s=opS(o),bw=140,bx=M+50;T('الوزن '+nf(o.weight)+'%',W-M-262,Yp+10,9,400,C.mute);box(bx,Yp+3.5,bw,7,3.5,C.mt);if(s>0){const w=Math.max(7,bw*Math.min(100,s)/100);box(bx+bw-w,Yp+3.5,w,7,3.5,C[tone(s)])}T(pc(s),M+38,Yp+10.5,10,600,C[tone(s)]);Yp+=h}Yp+=16}
+  const X=[W-M-8,M+270,M+206,M+143,M+59],HD=['المؤشر','المستهدف','القراءة','التحقق','الاعتماد'];           // أعمدة الجدول
+  const thead=()=>{box(M,Yp,W-2*M,20,4,C.tint);HD.forEach((t,i)=>T(t,X[i],Yp+13.5,9,600,C.mute,i?'center':'right'));Yp+=20};
+  for(const o of O){const s=opS(o),tl=wrap(o.name,W-2*M-150,12.5,700),rows=opK(o).map(k=>{const r=last(k),n=wrap(k.name,205,10),nt=[];if(r&&r.analysis)nt.push(...wrap(r.analysis,W-2*M-24,9));if(r&&r.action)nt.push(...wrap('المعالجة: '+r.action,W-2*M-24,9));const st=wrap(r?(r.status==='approved'?'معتمد':stT(r)[0]):'لم يُقَس',114,8.5);const hh=Math.max(n.length*14,st.length*11.5);return{k,r,n,nt,st,hh,h:hh+(nt.length?nt.length*12.5+3:0)+13}});
+    const hd=(x='')=>{tl.forEach((l,i)=>T(l+(i===tl.length-1?x:''),W-M,Yp+12+i*17,12.5,700));pill(pc(s),M+21,Yp+12,s);T('الوزن '+nf(o.weight)+'%',M+50+48,Yp+12,9,400,C.mute);Yp+=tl.length*17+7;thead()};
+    need(tl.length*17+27+(rows[0]?rows[0].h:20));hd();if(!rows.length){T('لا مؤشرات لهذا الهدف',X[0],Yp+16,10,400,C.mute);Yp+=26}
+    for(const q of rows){if(need(q.h))hd(' (تابع)');const b=Yp+15;q.n.forEach((l,i)=>T(l,X[0],b+i*14,10,600));T(val(q.k,q.k.target),X[1],b,10,400,C.ink,'center');T(q.r?val(q.k,q.r.value):'—',X[2],b,10,400,C.ink,'center');pill(pc(kS(q.k)),X[3],b,kS(q.k));q.st.forEach((l,i)=>T(l,X[4],b+i*11.5,8.5,400,q.r&&q.r.status==='approved'?C.g:C.mute,'center'));q.nt.forEach((l,i)=>T(l,X[0],b+q.hh+2+i*12.5,9,400,C.mute));Yp+=q.h;hr(Yp)}
+    Yp+=24}
+  if(!O.length)T('لا أهداف لهذه السنة',W-M,Yp,11,400,C.mute);
+  pages.forEach((cv,i)=>{c=cv.getContext('2d');hr(H-34);T('مؤشري، '+(CFG().org||''),W-M,H-20,8.5,400,C.mute);T(`صفحة ${i+1} من ${pages.length}`,M,H-20,8.5,400,C.mute,'left')});
+  /* تجميع ملف PDF: كل صفحة صورة JPEG */
+  const en=new TextEncoder(),parts=[],off=[];let n=0;const w=x=>{const b=typeof x==='string'?en.encode(x):x;parts.push(b);n+=b.length},ob=(i,f)=>{off[i]=n;w(i+' 0 obj\n');f();w('\nendobj\n')};
+  w('%PDF-1.4\n');ob(1,()=>w('<</Type/Catalog/Pages 2 0 R/Lang(ar)/ViewerPreferences<</Direction/R2L>>>>'));ob(2,()=>w(`<</Type/Pages/Count ${pages.length}/Kids[${pages.map((_,i)=>3+i*3+' 0 R').join(' ')}]>>`));
+  for(let i=0;i<pages.length;i++){const cv=pages[i],b=await new Promise((ok,no)=>cv.toBlob(x=>x?ok(x):no(Error('canvas')),'image/jpeg',.9)),d=new Uint8Array(await new Response(b).arrayBuffer()),a=3+i*3,t=`q ${W} 0 0 ${H} 0 0 cm /I Do Q`;
+    ob(a,()=>w(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${W} ${H}]/Resources<</XObject<</I ${a+2} 0 R>>>>/Contents ${a+1} 0 R>>`));ob(a+1,()=>w(`<</Length ${t.length}>>stream\n${t}\nendstream`));ob(a+2,()=>{w(`<</Type/XObject/Subtype/Image/Width ${cv.width}/Height ${cv.height}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${d.length}>>stream\n`);w(d);w('\nendstream')});cv.width=cv.height=0}
+  const x0=n,N=3+pages.length*3;w(`xref\n0 ${N}\n0000000000 65535 f \n`+Array.from({length:N-1},(_,i)=>String(off[i+1]).padStart(10,'0')+' 00000 n \n').join('')+`trailer<</Size ${N}/Root 1 0 R>>\nstartxref\n${x0}\n%%EOF`);
+  const out=new Uint8Array(n);let q=0;for(const b of parts){out.set(b,q);q+=b.length}return out}
 
 /* ---------- الرسم ---------- */
 let busyImp=false;

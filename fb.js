@@ -66,12 +66,31 @@
     me: function () { return Promise.resolve(cur ? { id: cur.uid, name: cur.displayName || em().split('@')[0], email: em() } : null); }
   };
   var MIME = { csv: 'text/csv;charset=utf-8', pdf: 'application/pdf', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', json: 'application/json', png: 'image/png', jpg: 'image/jpeg', txt: 'text/plain;charset=utf-8' };
+  /* الآيفون: التنزيل المباشر لا يعمل جيدًا في التطبيق المثبت، فتُفتح نافذة المشاركة (حفظ في الملفات، طباعة، واتساب) */
+  var IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  function declined() { var e = new Error('declined'); e.code = 'declined'; return e; }
+  function shareFile(f) {
+    return navigator.share({ files: [f] }).then(function () { return { saved: true }; }, function (e) {
+      if (e && e.name === 'AbortError') throw declined();
+      if (!e || e.name !== 'NotAllowedError') throw e;
+      return new Promise(function (ok, no) {                 // انتهت مهلة الضغطة أثناء التجهيز: زر جديد يفتح المشاركة
+        var d = document.createElement('dialog'), done = 0; d.className = 'shr'; d.style.padding = '18px';
+        d.innerHTML = '<h2>الملف جاهز</h2><p class="mut" style="margin:6px 0 16px"></p><div style="display:flex;gap:8px"><button class="btn pri" data-y>حفظ أو إرسال</button><button class="btn" data-n>إغلاق</button></div>';
+        d.querySelector('p').textContent = f.name; document.body.appendChild(d);
+        d.addEventListener('close', function () { d.remove(); if (!done) no(declined()); });
+        d.querySelector('[data-n]').onclick = function () { d.close(); };
+        d.querySelector('[data-y]').onclick = function () { navigator.share({ files: [f] }).then(function () { done = 1; ok({ saved: true }); d.close(); }, function () {}); };
+        d.showModal();
+      });
+    });
+  }
   var DL = {
     save: function (o) {
       return new Promise(function (ok, no) {
         try {
-          var name = String(o.filename || 'file'), ext = (name.split('.').pop() || '').toLowerCase();
-          var blob = o.data instanceof Blob ? o.data : new Blob([o.data], { type: o.type || MIME[ext] || 'application/octet-stream' });
+          var name = String(o.filename || 'file'), ext = (name.split('.').pop() || '').toLowerCase(), type = o.type || MIME[ext] || 'application/octet-stream';
+          var blob = o.data instanceof Blob ? o.data : new Blob([o.data], { type: type });
+          if (IOS && navigator.canShare) { var f = new File([blob], name, { type: type }); if (navigator.canShare({ files: [f] })) return shareFile(f).then(ok, no); }
           var u = URL.createObjectURL(blob), a = document.createElement('a');
           a.href = u; a.download = name; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
           setTimeout(function () { URL.revokeObjectURL(u); }, 60000); ok({ saved: true });
