@@ -30,7 +30,7 @@ var PLAN_NAME = 'مؤشري';
 var PLAN_URL = 'https://lq3318.github.io/';
 var PLAN_FILES = 'منصة الخطة — الشواهد';   // المجلد القديم، تُنقل ملفاته إلى مجلدات المؤشرات
 var PLAN_BACKUPS = 'منصة الخطة — النسخ الاحتياطية';
-var PLAN_COLS = ['cfg', 'years', 'depts', 'people', 'goals', 'guide', 'ops', 'kpis', 'reads', 'inits', 'tasks', 'meets'];
+var PLAN_COLS = ['cfg', 'years', 'depts', 'people', 'goals', 'guide', 'ops', 'kpis', 'reads', 'inits', 'tasks', 'meets', 'reports'];
 function planDays_(n) { return n === 1 ? 'يومًا واحدًا' : n === 2 ? 'يومين' : n % 100 >= 3 && n % 100 <= 10 ? n + ' أيام' : n + ' يومًا'; }
 function planToday_() { return Utilities.formatDate(new Date(), 'Asia/Riyadh', 'yyyy-MM-dd'); }
 function planData_() { var D = {}; PLAN_COLS.forEach(function (c) { D[c] = listCol_('plan/main/' + c); }); return D; }
@@ -94,7 +94,7 @@ function planMails_(D, T) {
   var by = {}; ['people', 'depts', 'kpis', 'ops', 'years'].forEach(function (k) { by[k] = {}; D[k].forEach(function (x) { by[k][x.id] = x; }); });
   /* مسار الاعتماد الذي يحدده مدير النظام: من يعتمد في كل مرحلة */
   var flow = c.flow && c.flow.length ? c.flow.map(function (x) { return x.who || []; }) : ['quality', 'advisor'].map(function (r) { return D.people.filter(function (p) { return p.role === r && !p.off; }).map(function (p) { return p.id; }); });
-  var box = {}; D.people.forEach(function (p) { box[p.id] = { late: [], due: [], reads: [], appr: [], ret: [], ok: [], team: [], go: false }; });
+  var box = {}; D.people.forEach(function (p) { box[p.id] = { late: [], due: [], reads: [], appr: [], ret: [], ok: [], rep: [], team: [], go: false }; });
   var put = function (id, sec, txt, go) { if (!box[id]) return; box[id][sec].push(txt); if (go) box[id].go = true; };
   var boss = function (dept, owner) { var m = (by.depts[dept] || {}).managerId; if (m && m !== owner && by.people[m]) return m; var x = D.people.filter(function (p) { return p.role === 'exec' && !p.off; })[0]; return x && x.id !== owner ? x.id : ''; };
   var nm = function (id) { return (by.people[id] || {}).name || 'بلا مسؤول'; };
@@ -132,7 +132,13 @@ function planMails_(D, T) {
     if (r.status === 'submitted') flow[Math.min(+r.stage || 0, flow.length - 1)].forEach(function (id) { put(id, 'appr', k.name, fresh); });
     if (r.status === 'returned' || (r.status === 'approved' && (fresh || (sum && dd_(r.appAt || r.at || T, T) <= ahead)))) { var ok = r.status === 'approved', mg = (by.depts[(by.ops[k.opId] || {}).deptId] || {}).managerId; [k.ownerId, mg].filter(function (x, i, a) { return x && a.indexOf(x) === i; }).forEach(function (x) { put(x, ok ? 'ok' : 'ret', k.name + (!ok && r.review ? ': ' + r.review : ''), fresh); }); }
   });
-  var S = [['late', 'متأخر'], ['due', 'مطلوب'], ['reads', 'قراءات مؤشرات مستحقة'], ['ret', 'قراءات معادة للتصحيح'], ['appr', 'قراءات بانتظار اعتمادك'], ['ok', 'مؤشرات تم قبولها'], ['team', 'تأخر يحتاج متابعتك']], out = [];
+  /* التقارير الرسمية: للمدير التنفيذي عند الإصدار، ولمدير الجودة عند الإعادة */
+  (D.reports || []).forEach(function (r) {
+    if (r.status !== 'issued' && r.status !== 'returned') return;
+    var h = (r.hist || [])[(r.hist || []).length - 1] || {}, fresh = dd_(h.at || r.at || T, T) <= back, role = r.status === 'issued' ? 'exec' : 'quality';
+    D.people.forEach(function (p) { if (p.role === role && !p.off) put(p.id, 'rep', 'تقرير الأداء الرسمي رقم ' + r.no + (r.status === 'issued' ? ': بانتظار اعتمادك' : ': أُعيد للمراجعة' + (r.review ? '، ' + r.review : '')), fresh); });
+  });
+  var S = [['late', 'متأخر'], ['due', 'مطلوب'], ['reads', 'قراءات مؤشرات مستحقة'], ['ret', 'قراءات معادة للتصحيح'], ['appr', 'قراءات بانتظار اعتمادك'], ['rep', 'التقارير الرسمية'], ['ok', 'مؤشرات تم قبولها'], ['team', 'تأخر يحتاج متابعتك']], out = [];
   D.people.forEach(function (p) {
     var b = box[p.id], to = p.email || (p.id === c.adminId ? OWNERS[0] : ''); if (!to || p.off || m.off.indexOf(p.id) >= 0) return;
     var n = 0, body = []; S.forEach(function (s) { var L = b[s[0]]; if (!L.length) return; n += L.length; body.push(s[1] + ' (' + L.length + '):\n' + L.slice(0, 15).map(function (x) { return '- ' + x; }).join('\n') + (L.length > 15 ? '\n- وغيرها ' + (L.length - 15) : '')); });
