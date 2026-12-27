@@ -2,6 +2,8 @@
 /* منصة الخطة التشغيلية — كل البيانات في قاعدة البيانات، ولا بيانات داخل هذا الملف */
 const COLS=['cfg','years','depts','people','goals','guide','ops','kpis','reads','inits','tasks','meets','reports','access'];
 const D={};COLS.forEach(c=>D[c]=[]);
+/* RAW كل ما وصل من قاعدة البيانات، و D ما يحق لصاحب الحساب رؤيته منه (تُحدّثه vis) */
+const SC=['ops','kpis','reads','reports'],RAW={};SC.forEach(c=>RAW[c]=[]);
 let db=null,dl=null,assets=null,user=null,isOwn=false,myEmail='',ME=null,VIEW='',Y='',loaded=new Set(),drawer=null,route='home',fl={},openF=null;
 const FB=window.PLAN_FB||null;let PREV=false,REPX=true;               // FB: النسخة المستقلة، PREV: معاينة بحساب موظف دون تعديل
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -42,13 +44,25 @@ const role=()=>isOwn&&!PREV?'admin':ME?ME.role:'viewer',is=(...r)=>r.includes(ro
 const myDept=d=>!!ME&&!!d&&(ME.deptId===d||(by('depts',d)||{}).managerId===ME.id);
 const can={
   plan:()=>is('admin','quality'),approvePlan:()=>is('admin','exec'),setup:()=>is('admin'),meet:()=>is('admin','exec','quality','manager'),
-  read:k=>is('admin')||(is('manager','quality')&&myDept(kDept(k)))||(!!ME&&k.ownerId===ME.id),
-  submit:k=>is('admin')||((is('manager')||is('quality'))&&myDept(kDept(k))),
+  read:k=>is('admin')||(is('manager','quality','exec')&&myDept(kDept(k)))||(!!ME&&k.ownerId===ME.id),
+  submit:k=>is('admin')||(is('manager','quality','exec')&&myDept(kDept(k))),
   issue:()=>is('quality'),repOk:()=>is('exec'),
   approve:r=>!!ME&&!ME.off&&!!stOf(r)&&stOf(r).who.includes(ME.id),
   init:o=>is('admin','quality')||(is('manager')&&(!o||myDept(o.deptId)||o.ownerId===ME.id)),
   task:t=>is('admin','quality','exec')||(!!ME&&!is('viewer')&&(!t||t.ownerId===ME.id))||(is('manager')&&(!t||myDept(t.deptId)||(!!t.by&&t.by===ME.id))),
   tick:t=>is('admin')||(!!ME&&t.ownerId===ME.id)||(is('manager')&&myDept(t.deptId))};
+
+/* ---------- عزل الإدارات ----------
+   مدير الإدارة والموظف لا يرون إلا مؤشرات إدارتهم، وما أُسند إليهم بالاسم. القواعد نفسها في firestore.rules */
+const FULL=['admin','exec','quality','advisor','viewer'],sees=p=>!p||FULL.includes(p.role)||FLOW().some(f=>f.who.includes(p.id));
+const deptsOf=p=>[...new Set([p.deptId,...D.depts.filter(d=>d.managerId===p.id).map(d=>d.id)].filter(Boolean))].sort();
+const scope=()=>(isOwn&&!PREV)||!ME||sees(ME)?null:deptsOf(ME);
+const VD=()=>{const s=scope();return s?D.depts.filter(d=>s.includes(d.id)):D.depts},sName=()=>scope()?VD().map(d=>d.name).join('، ')||'مؤشراتي':'';
+function vis(){const s=scope();if(!s){SC.forEach(c=>D[c]=RAW[c]);return}
+  const od=new Map(RAW.ops.map(o=>[o.id,o.deptId]));D.kpis=RAW.kpis.filter(k=>od.has(k.opId)&&(s.includes(od.get(k.opId))||k.ownerId===ME.id));
+  const ks=new Set(D.kpis.map(k=>k.id)),os=new Set(D.kpis.map(k=>k.opId));D.ops=RAW.ops.filter(o=>s.includes(o.deptId)||os.has(o.id));D.reads=RAW.reads.filter(r=>ks.has(r.kpiId));D.reports=[];
+  for(const f of['kd','gd'])if(fl[f]&&!s.includes(fl[f]))fl[f]=''}
+const depF=(id,v)=>VD().length>1?`<select id="${id}" data-c="${id}" aria-label="الإدارة">${opt('','كل الإدارات',v)}${VD().map(d=>opt(d.id,d.name,v)).join('')}</select>`:'';
 
 /* ---------- الفترات والقراءات ---------- */
 const kOp=k=>by('ops',k.opId)||{},kDept=k=>kOp(k).deptId;
@@ -90,9 +104,9 @@ const r2=x=>x==null?null:Math.round(x*100)/100;
 /* لقطة كاملة للنتائج: P فترة التقرير الرسمي، وبدونها تقرير متابعة بآخر قراءة مرفوعة */
 function repModel(P){const yid=P?P.k.slice(0,4):Y,y=by('years',yid)||{},O=opsY(yid),K=O.flatMap(opK),rd=new Map(K.map(k=>[k.id,P?reads(k).filter(r=>r.status==='approved'&&r.p.e<=P.e).pop()||null:last(k)])),sc=k=>score(k,rd.get(k.id)),oS=o=>wavg(opK(o).map(k=>[sc(k),+k.weight])),of=d=>O.filter(o=>o.deptId===d);
   const dv=d=>wavg(of(d.id).map(o=>[oS(o),+o.weight])),all=wavg(D.depts.map(d=>[dv(d),+d.weight||1])),ds=D.depts.filter(d=>of(d.id).length),cnt=t=>K.filter(k=>sc(k)!=null&&tone(sc(k))===t).length,bw=ds.filter(d=>sumW(of(d.id))!==100);
-  return{v:1,off:!!P,year:y.name||'',per:P?P.l:'',org:CFG().org||'',at:today(),all:r2(all),t:tone(all),n:K.length,meas:K.filter(k=>rd.get(k.id)).length,appr:K.filter(k=>(rd.get(k.id)||{}).status==='approved').length,old:K.filter(k=>(rd.get(k.id)||{}).status==='archive').length,g:cnt('g'),a:cnt('a'),r:cnt('r'),
+  return{v:1,off:!!P,year:(y.name||'')+(!P&&sName()?'، '+sName():''),per:P?P.l:'',org:CFG().org||'',at:today(),all:r2(all),t:tone(all),n:K.length,meas:K.filter(k=>rd.get(k.id)).length,appr:K.filter(k=>(rd.get(k.id)||{}).status==='approved').length,old:K.filter(k=>(rd.get(k.id)||{}).status==='archive').length,g:cnt('g'),a:cnt('a'),r:cnt('r'),
     how:`التحقق هو القراءة نسبةً إلى المستهدف${K.some(k=>k.dir==='down')?' (ويُعكس في المؤشرات التي نقصها أفضل)':''}، بحد أعلى 100%، ثم تُجمع النتائج بأوزان المؤشرات والأهداف${ds.length>1?' والإدارات':''}.${bw.length?' '+bw.map(d=>`مجموع أوزان أهداف «${d.name}» ${nf(sumW(of(d.id)))}%`).join('، ')+'، وحُسبت النتيجة نسبةً إلى هذا المجموع.':''}`,
-    deps:[...ds,...D.depts.filter(d=>!ds.includes(d))].map(d=>({name:d.name,mg:by('people',d.managerId)?pn(d.managerId):'',has:ds.includes(d),n:of(d.id).flatMap(opK).length,s:r2(dv(d)),t:tone(dv(d))})),
+    deps:[...ds,...VD().filter(d=>!ds.includes(d))].map(d=>({name:d.name,mg:by('people',d.managerId)?pn(d.managerId):'',has:ds.includes(d),n:of(d.id).flatMap(opK).length,s:r2(dv(d)),t:tone(dv(d))})),
     goals:ds.flatMap(d=>of(d.id)).map(o=>({name:o.name,dept:dn(o.deptId),w:+o.weight,s:r2(oS(o)),t:tone(oS(o)),k:opK(o).map(k=>{const r=rd.get(k.id),e=r?expected(k,r.p):+k.target;return{name:k.name,tg:val(k,k.target),ex:r&&e!==+k.target?val(k,r2(e)):'',rv:r?val(k,r.value):'',s:r2(sc(k)),t:tone(sc(k)),st:!r?(P?'لم يحن موعد قياسه':'لم يُقَس'):r.status==='approved'?'معتمد':stT(r)[0],ok:!!r&&r.status==='approved',own:by('people',k.ownerId)?pn(k.ownerId):'',per:r?r.p.l:'',ev:r?hasEv(r):null,an:r&&r.analysis||'',ac:r&&r.action||''}})}))}}
 /* من راجع قراءات الفترة في مراحل الاعتماد */
 const repV=P=>FLOW().map(f=>{const L=repN(P).flatMap(r=>((r||{}).done||[]).filter(d=>d.name===f.name)).sort((a,b)=>a.at<b.at?1:-1);return{t:f.name,by:(L[0]||{}).by||'',n:[...new Set(L.map(d=>pn(d.by)))].join('، '),at:(L[0]||{}).at||''}});
@@ -117,7 +131,7 @@ const iY=(y=Y)=>D.inits.filter(i=>String(i.year)===String(y)).sort((a,b)=>(a.sta
 /* ما يخص كل شخص: أساس صفحة «مهامي» وأساس رسائل التذكير */
 function forP(p){if(!p)return{late:[],now:[],week:[],up:[],done:[],reads:[],appr:[],ret:[],ok:[],rep:[]};const o={late:[],now:[],week:[],up:[],done:[]};
   for(const t of D.tasks)if(t.ownerId===p.id){const i=tInfo(t);if(o[i.st])o[i.st].push(t)}
-  const mine=k=>k.ownerId===p.id||(['manager','quality','admin'].includes(p.role)&&(by('depts',kDept(k))||{}).managerId===p.id);
+  const mine=k=>k.ownerId===p.id||(['manager','quality','exec','admin'].includes(p.role)&&(by('depts',kDept(k))||{}).managerId===p.id);
   o.reads=D.kpis.filter(mine).map(k=>({k,d:dueRead(k)})).filter(x=>x.d&&!(x.d.r&&x.d.r.status==='returned'));
   o.appr=D.reads.filter(r=>stOf(r)&&stOf(r).who.includes(p.id)&&by('kpis',r.kpiId));
   o.ok=D.reads.filter(r=>r.status==='approved'&&r.appAt&&r.appAt>=add(today(),-14)&&by('kpis',r.kpiId)&&mine(by('kpis',r.kpiId))).sort((a,b)=>a.appAt<b.appAt?1:-1);
@@ -127,11 +141,11 @@ const cntP=f=>f.late.length+f.now.length+f.reads.length+f.appr.length+f.rep.leng
 
 /* فحص جاهزية الخطة قبل الاعتماد */
 function checks(y){const L=[],K=kY(y),O=opsY(y);
-  for(const d of D.depts){const o=O.filter(x=>x.deptId===d.id);if(!o.length)continue;const w=sumW(o);if(w!==100)L.push(['r',`أوزان أهداف «${d.name}» مجموعها ${w}% وليس 100%`]);}
+  for(const d of VD()){const o=O.filter(x=>x.deptId===d.id);if(!o.length)continue;const w=sumW(o);if(w!==100)L.push(['r',`أوزان أهداف «${d.name}» مجموعها ${w}% وليس 100%`]);}
   for(const o of O){const k=opK(o);if(!k.length)L.push(['a',`الهدف «${o.name}» بلا مؤشرات`]);else if(sumW(k)!==100)L.push(['r',`أوزان مؤشرات «${o.name}» مجموعها ${sumW(k)}%`])}
   for(const k of K){if(!by('people',k.ownerId))L.push(['r',`«${k.name}» بلا مسؤول`,k.id]);
     if(k.dir==='down'?+k.target>=+k.base:+k.target<=+k.base)L.push(['a',`«${k.name}»: المستهدف ${val(k,k.target)} والمتحقق سابقًا ${val(k,k.base)}`,k.id])}
-  const no=D.depts.filter(d=>!O.some(o=>o.deptId===d.id));if(no.length)L.push(['a',`إدارات لم تُدخل خطتها (${no.length}): ${no.map(d=>d.name).join('، ')}`]);return L}
+  const no=VD().filter(d=>!O.some(o=>o.deptId===d.id));if(no.length)L.push(['a',`إدارات لم تُدخل خطتها (${no.length}): ${no.map(d=>d.name).join('، ')}`]);return L}
 
 /* ---------- الشاشات ---------- */
 const V={};
@@ -153,10 +167,10 @@ V.home=()=>{const s=orgS(),K=kY(),me=by('years',Y)||{},pend=D.reads.filter(r=>r.
   const goals=D.goals.filter(g=>opsY().some(o=>o.goalId===g.id));
   return head('لوحة القيادة',me.state==='draft'?'هذه الخطة مسودة، وتبدأ القراءات بعد اعتمادها':'آخر قراءة مرفوعة لكل مؤشر',ySel())+
   (me.state==='draft'&&ck.length?`<div class="ban"><span>مسودة ${esc(me.name)} تحتاج استكمال ${cn(ck.length,'نقطة واحدة','نقطتين','نقاط','نقطة')} قبل الاعتماد.</span>${btn('go','عرض النواقص',{v:'plan',c:'sm'})}</div>`:'')+
-  `<section class="card hero"><div class="big"><span class="s">إنجاز ${esc(me.name||'')}</span><b>${s==null?'—':Math.round(s)+'<small>%</small>'}</b><span class="s">${s==null?'لا توجد قراءات بعد':(o=>o?`نتيجة أولية: منها ${nR(o)} من فترة سابقة`:pend?'نتيجة أولية: '+nR(pend)+' بانتظار الاعتماد':'نتيجة معتمدة')(oldR(K))}</span></div>
+  `<section class="card hero"><div class="big"><span class="s">إنجاز ${esc(sName()||me.name||'')}</span><b>${s==null?'—':Math.round(s)+'<small>%</small>'}</b><span class="s">${s==null?'لا توجد قراءات بعد':(o=>o?`نتيجة أولية: منها ${nR(o)} من فترة سابقة`:pend?'نتيجة أولية: '+nR(pend)+' بانتظار الاعتماد':'نتيجة معتمدة')(oldR(K))}</span></div>
   <div class="kp"><button data-a="go" data-v="kpis"><b>${meas}<small style="display:inline"> من ${K.length}</small></b><span>مؤشرات مقيسة</span></button><button data-a="go" data-v="kpis"><b class="${bad.length?'red':''}">${bad.length}</b><span>مؤشرات متعثرة</span></button><button data-a="go" data-v="inits"><b>${iY().length}</b><span>مبادرات وبرامج</span><small>${li.length?li.length+' تحتاج متابعة':''}</small></button><button data-a="go" data-v="tasks"><b class="${lt.length?'red':''}">${lt.length}</b><span>مهام متأخرة</span></button></div></section>
   <div class="g2"><div class="stk"><section class="card"><div class="ch"><h2>الإنجاز حسب الأهداف</h2></div><div class="stk">${goals.map(g=>`<div><p class="mut" style="margin-bottom:8px"><span class="code">${esc(g.code)}</span> ${esc(g.name)}</p><div class="opb">${opsY().filter(o=>o.goalId===g.id).map(o=>{const x=opS(o);return`<button data-a="op" data-v="${o.id}"><span class="t"><span>${esc(o.name)}</span><b class="${{r:'red',g:'grn',a:'amb'}[tone(x)]||'mut'}">${pc(x)}</b></span>${meter(x)}</button>`}).join('')}</div></div>`).join('')||'<p class="empty">لم تُدخل أهداف لهذه السنة</p>'}</div></section>
-  <section class="card"><div class="ch"><h2>الإدارات</h2></div>${D.depts.map(d=>{const x=dS(d.id),h=opsY().some(o=>o.deptId===d.id);return`<div class="rw"><span class="m"><b>${esc(d.name)}</b><small>${esc(pn(d.managerId))}</small></span><span class="e">${h?chip(x==null?'لا قراءات بعد':pc(x),tone(x)):chip('لم تُدخل خطتها','m')}</span></div>`}).join('')}</section></div>
+  ${VD().length>1?`<section class="card"><div class="ch"><h2>الإدارات</h2></div>${VD().map(d=>{const x=dS(d.id),h=opsY().some(o=>o.deptId===d.id);return`<div class="rw"><span class="m"><b>${esc(d.name)}</b><small>${esc(pn(d.managerId))}</small></span><span class="e">${h?chip(x==null?'لا قراءات بعد':pc(x),tone(x)):chip('لم تُدخل خطتها','m')}</span></div>`}).join('')}</section>`:''}</div>
   <div class="stk"><section class="card"><div class="ch"><h2>يحتاج تدخلًا</h2></div>${act.slice(0,8).join('')||'<p class="empty">لا يوجد تعثر أو تأخر الآن</p>'}</section>
   <section class="card"><div class="ch"><h2>خلال سبعة أيام</h2></div>${nx.map(t=>tRow(t,{who:1})).join('')||'<p class="empty">لا مهام قريبة</p>'}</section></div></div>`};
 
@@ -174,14 +188,14 @@ V.plan=()=>{const me=by('years',Y)||{},tab=fl.pt||'tree',ck=checks(Y);
   let b='';
   if(tab==='tree')b=`<div class="tree">${D.goals.filter(g=>opsY().some(o=>o.goalId===g.id)).map(g=>`<section class="card goal"><header><span class="code">${esc(g.code)}</span><h2>${esc(g.name)}</h2></header>${opsY().filter(o=>o.goalId===g.id).map(o=>`<div class="op" id="op-${esc(o.id)}"><div class="ot"><h3>${esc(o.name)}</h3><span class="chips">${chip(dn(o.deptId),'m')}${chip('وزنه '+nf(o.weight)+'%','y')}${chip(pc(opS(o)),tone(opS(o)))}${can.plan()?`<button class="ib" data-a="f" data-v="op" data-w="${esc(o.id)}" aria-label="تعديل الهدف">${ic('edit')}</button>`:''}</span></div>${opK(o).map(kRow).join('')||'<p class="mut">لا مؤشرات بعد</p>'}${can.plan()?`<p style="padding:8px 0">${btn('f','إضافة مؤشر',{v:'kpi',w:'|'+o.id,i:'plus',c:'sm'})}</p>`:''}</div>`).join('')}</section>`).join('')||'<section class="card"><p class="empty">لا أهداف لهذه السنة بعد</p></section>'}</div>`;
   if(tab==='ready')b=`<section class="card"><div class="ch"><h2>${me.state==='approved'?'الخطة معتمدة':'ما ينقص قبل الاعتماد'}</h2></div>${ck.map(c=>`<${c[2]?'button':'div'} class="rw"${c[2]?` data-a="kpi" data-v="${esc(c[2])}"`:''}><span class="m">${esc(c[1])}</span><span class="e">${chip(c[0]==='r'?'لازم':'للمراجعة',c[0])}</span></${c[2]?'button':'div'}>`).join('')||'<p class="empty">الخطة مكتملة</p>'}${me.state==='draft'&&can.approvePlan()?`<p style="padding-top:12px">${btn('approvePlan','اعتماد '+esc(me.name),{c:'pri'})}</p>`:''}</section>`;
-  if(tab==='guide'){const G=(by('guide','main')||{}).items||[],d=fl.gd||'';b=`<p class="sub" style="margin-bottom:12px">${G.length} مؤشرًا من الخطة الاستراتيجية 2025 – 2028. تختار كل إدارة منها ما يناسب خطتها.</p><div class="tb"><select data-c="gd" id="gd" aria-label="الإدارة">${opt('','كل الإدارات',d)}${D.depts.map(x=>opt(x.id,x.name,d)).join('')}</select></div><div class="stk">${D.goals.map(g=>{const a=G.map((x,i)=>({...x,i})).filter(x=>x.g===g.id&&(!d||x.dept===d));return a.length?`<section class="card"><header class="ch"><h2><span class="code">${esc(g.code)}</span> ${esc(g.name)}</h2></header>${a.map(x=>{const u=kY().some(k=>k.name===x.name);return`<div class="rw"><span class="m"><b>${esc(x.name)}</b><small>${esc(x.code)}، ${esc(x.owner)}${x.desc?'، '+esc(x.desc):''}</small></span>${u?chip('في الخطة','g'):can.plan()?btn('f','إضافة',{v:'kpi',w:'g'+x.i,c:'sm'}):''}</div>`}).join('')}</section>`:''}).join('')}</div>`}
+  if(tab==='guide'){const G=((by('guide','main')||{}).items||[]).map((x,i)=>({...x,i})).filter(x=>!scope()||scope().includes(x.dept)),d=fl.gd||'';b=`<p class="sub" style="margin-bottom:12px">${G.length} مؤشرًا من الخطة الاستراتيجية 2025 – 2028. تختار كل إدارة منها ما يناسب خطتها.</p>${VD().length>1?`<div class="tb">${depF('gd',d)}</div>`:''}<div class="stk">${D.goals.map(g=>{const a=G.filter(x=>x.g===g.id&&(!d||x.dept===d));return a.length?`<section class="card"><header class="ch"><h2><span class="code">${esc(g.code)}</span> ${esc(g.name)}</h2></header>${a.map(x=>{const u=kY().some(k=>k.name===x.name);return`<div class="rw"><span class="m"><b>${esc(x.name)}</b><small>${esc(x.code)}، ${esc(x.owner)}${x.desc?'، '+esc(x.desc):''}</small></span>${u?chip('في الخطة','g'):can.plan()?btn('f','إضافة',{v:'kpi',w:'g'+x.i,c:'sm'}):''}</div>`}).join('')}</section>`:''}).join('')}</div>`}
   return head('الخطة التشغيلية',`${me.state==='approved'?'معتمدة':'مسودة'}${me.note?'، '+esc(me.note):''}`,ySel()+(can.plan()?btn('f','هدف تشغيلي',{v:'op',w:'',i:'plus',c:'pri'}):''))+tabs+b};
 
 V.kpis=()=>{const K=kY(),tab=fl.kt||'all',q=(fl.kq||'').trim();const pend=D.reads.filter(r=>r.status==='submitted'&&K.some(k=>k.id===r.kpiId)),due=K.map(k=>({k,d:dueRead(k)})).filter(x=>x.d);
   const tabs=`<div class="tabs" role="tablist">${[['all','كل المؤشرات'],['due',`قراءات مستحقة (${due.length})`],['pend',`بانتظار الاعتماد (${pend.length})`]].map(t=>`<button role="tab" aria-selected="${tab===t[0]}" class="${tab===t[0]?'on':''}" data-a="tab" data-v="kt" data-w="${t[0]}">${t[1]}</button>`).join('')}</div>`;let b;
   if(tab==='due')b=`<section class="card">${due.map(x=>`<div class="rw"><span class="m"><b>${esc(x.k.name)}</b><small>${esc(pn(x.k.ownerId))}، <span class="${x.d.st==='late'?'red':''}">${dueTx(x.d)}</span></small></span>${can.read(x.k)?btn('f','إدخال',{v:'read',w:x.k.id+'|'+x.d.p.k,c:'sm pri'}):''}</div>`).join('')||'<p class="empty">لا قراءات مستحقة الآن</p>'}</section>`;
   else if(tab==='pend')b=`<section class="card">${pend.map(r=>{const k=by('kpis',r.kpiId);return`<div class="rw"><span class="m"><b>${esc(k.name)}</b><small>القراءة ${val(k,r.value)}، المستهدف ${val(k,k.target)}${(r.links||[]).length||(r.files||[]).length?'':'، بلا شاهد'}</small>${trk(r)}</span>${btn('kpi',can.approve(r)?'مراجعة':'عرض',{v:k.id,c:'sm'})}</div>`}).join('')||'<p class="empty">لا قراءات بانتظار الاعتماد</p>'}</section>`;
-  else{const L=K.filter(k=>(!q||k.name.includes(q))&&(!fl.kd||kDept(k)===fl.kd)&&(!fl.ks||tone(kS(k))===fl.ks));b=`<div class="tb"><input id="kq" data-c="kq" type="search" placeholder="ابحث عن مؤشر" aria-label="بحث" value="${esc(fl.kq||'')}"><select id="kd" data-c="kd" aria-label="الإدارة">${opt('','كل الإدارات',fl.kd)}${D.depts.map(d=>opt(d.id,d.name,fl.kd)).join('')}</select><select id="ks" data-c="ks" aria-label="الحالة">${opt('','كل الحالات',fl.ks)}${opt('g','على المسار',fl.ks)}${opt('a','يحتاج متابعة',fl.ks)}${opt('r','متعثر',fl.ks)}${opt('m','لم يُقَس',fl.ks)}</select></div><section class="card">${L.map(kRow).join('')||'<p class="empty">لا مؤشرات مطابقة</p>'}</section>`}
+  else{const L=K.filter(k=>(!q||k.name.includes(q))&&(!fl.kd||kDept(k)===fl.kd)&&(!fl.ks||tone(kS(k))===fl.ks));b=`<div class="tb"><input id="kq" data-c="kq" type="search" placeholder="ابحث عن مؤشر" aria-label="بحث" value="${esc(fl.kq||'')}">${depF('kd',fl.kd)}<select id="ks" data-c="ks" aria-label="الحالة">${opt('','كل الحالات',fl.ks)}${opt('g','على المسار',fl.ks)}${opt('a','يحتاج متابعة',fl.ks)}${opt('r','متعثر',fl.ks)}${opt('m','لم يُقَس',fl.ks)}</select></div><section class="card">${L.map(kRow).join('')||'<p class="empty">لا مؤشرات مطابقة</p>'}</section>`}
   return head('المؤشرات والقراءات','يرفعها مدير الإدارة، ثم يعتمدها '+FLOW().map(x=>esc(x.name)).join('، ثم '),ySel())+tabs+b};
 
 const gantt=(rows,a,b)=>{const n=Math.max(1,diff(a,b)),x=d=>Math.max(0,Math.min(100,diff(a,d)/n*100)),t=today();return`<div class="gant"><div class="gr"><span></span><span class="ms"><span>${fd(a)}</span><span>${fd(b)}</span></span></div>${rows.map(r=>`<div class="gr"><span>${esc(r.n)}</span><div class="ln"><i style="right:${x(r.s)}%;width:${Math.max(1,x(r.e)-x(r.s))}%"></i><u style="right:${x(r.s)}%;width:${(x(r.e)-x(r.s))*(r.p||0)/100}%"></u>${t>=a&&t<=b?`<s style="right:${x(t)}%"></s>`:''}</div></div>`).join('')}</div>`};
@@ -202,15 +216,15 @@ V.meets=()=>{const A=agenda(),L=[...D.meets].sort((a,b)=>a.date<b.date?1:-1);ret
 
 function summary(){const y=by('years',Y)||{},K=kY(),b=K.filter(k=>{const s=kS(k);return s!=null&&s<+CFG().amber});return[`مؤشري، تقرير ${y.name}: ${CFG().org||''}`,`التاريخ: ${fd(today())}`,`نسبة الإنجاز: ${pc(orgS())}`,`المؤشرات المقيسة: ${K.filter(k=>last(k)).length} من ${K.length}`,'','الأهداف التشغيلية:',...opsY().map(o=>`- ${o.name}: ${pc(opS(o))}`),...(b.length?['','يحتاج تدخلًا:',...b.map(k=>`- ${k.name}: ${pc(kS(k))}${(last(k)||{}).action?'، المعالجة: '+last(k).action:''}`)]:[])].join('\n')}
 const repT=k=>{const p=repP(k);return`تقرير ${p?p.l:k}، ${(by('years',k.slice(0,4))||{}).name||''}`},repNo=k=>k.slice(0,4)+'/'+(k.slice(-1));
-function repCard(){if(!REPX)return isOwn?`<section class="card"><div class="ch"><h2>التقارير الرسمية</h2></div><p class="mut">تظهر هنا بعد تحديث قواعد الحماية.</p></section>`:'';const y=by('years',Y)||{},t=today(),L=repPs(Y),S=L.filter(p=>p.s<=t||by('reports',p.k));
+function repCard(){if(scope())return'';if(!REPX)return isOwn?`<section class="card"><div class="ch"><h2>التقارير الرسمية</h2></div><p class="mut">تظهر هنا بعد تحديث قواعد الحماية.</p></section>`:'';const y=by('years',Y)||{},t=today(),L=repPs(Y),S=L.filter(p=>p.s<=t||by('reports',p.k));
   const row=p=>{const r=by('reports',p.k),[a,n]=repC(p),fin=a===n&&n>0;let tx,ch,b='';
     if(!r){tx=fin?'اكتمل اعتماد القراءات'+(can.issue()?'':'، وبقي أن يصدره '+esc(RN('quality'))):`اعتُمد ${a} من ${n} من قراءات الفترة. يصدر التقرير بعد اكتمالها`;ch=chip(fin?'جاهز للإصدار':'قيد الإعداد',fin?'g':'m');if(fin&&can.issue())b=btn('f','إصدار التقرير',{v:'issue',w:p.k,c:'sm pri'})}
     else{tx=`رقم ${repNo(p.k)}، أصدره ${esc(pn(r.by))} ${fd(r.at)}${r.status==='approved'?`، واعتمده ${esc(pn(r.appBy))} ${fd(r.appAt)}`:r.status==='returned'?`<br><span class="red">المطلوب: ${esc(r.review||'')}</span>`:''}`;ch=chip(...repS(r));b=btn('repdf','ملف PDF',{v:p.k,i:'dn',c:'sm'});
       if(r.status==='issued'&&can.repOk())b+=btn('f','اعتماد',{v:'repok',w:p.k,c:'sm pri'})+btn('f','إعادة',{v:'repret',w:p.k,c:'sm'});if(r.status==='returned'&&can.issue()&&fin)b+=btn('f','إعادة الإصدار',{v:'issue',w:p.k,c:'sm pri'})}
     return`<div class="rp"><div class="ot"><h3>${esc(p.l)}</h3><span class="chips">${ch}</span></div><p class="mut">${tx}</p>${b?`<div class="acts">${b}</div>`:''}</div>`};
   return`<section class="card" id="reps"><div class="ch"><h2>التقارير الرسمية</h2></div><p class="mut">يصدرها ${esc(RN('quality'))} في نهاية كل فترة، ويعتمدها ${esc(RN('exec'))}.</p>${y.state!=='approved'?'<p class="empty">تبدأ بعد اعتماد الخطة.</p>':S.map(row).join('')||`<p class="empty">${L[0]?`أول تقرير عن ${esc(L[0].l)}، ويبدأ إعداده ${fd(L[0].s)}`:'لا مؤشرات في هذه الخطة'}</p>`}</section>`}
-V.report=()=>{const y=by('years',Y)||{},K=kY(),O=opsY();return head('تقرير الأداء',`${esc(y.name||'')}، حتى ${fd(today())}${K.some(k=>last(k)&&last(k).status!=='approved')?'، نتائج أولية':''}`,ySel()+btn('xls','ملف إكسل',{i:'dn'})+btn('copy','نسخ الملخص',{i:'cp'})+btn('pdf','ملف PDF',{i:'dn',c:'pri'}))+
-  `<div class="stk">${repCard()}<section class="card">${(x=>x.length&&O.length?`<p class="ban">النتيجة تخص ${D.depts.length-x.length} من ${D.depts.length} إدارات. لم تُدخل خططها: ${esc(x.map(d=>d.name).join('، '))}.</p>`:'')(D.depts.filter(d=>!O.some(o=>o.deptId===d.id)))}<div class="tri"><div>نسبة الإنجاز<b>${pc(orgS())}</b></div><div>مؤشرات مقيسة<b>${K.filter(k=>last(k)).length} من ${K.length}</b></div><div>قراءات معتمدة<b>${K.filter(k=>(last(k)||{}).status==='approved').length}</b></div></div></section>
+V.report=()=>{const y=by('years',Y)||{},K=kY(),O=opsY();return head('تقرير الأداء',`${sName()?esc(sName())+'، ':''}${esc(y.name||'')}، حتى ${fd(today())}${K.some(k=>last(k)&&last(k).status!=='approved')?'، نتائج أولية':''}`,ySel()+btn('xls','ملف إكسل',{i:'dn'})+btn('copy','نسخ الملخص',{i:'cp'})+btn('pdf','ملف PDF',{i:'dn',c:'pri'}))+
+  `<div class="stk">${repCard()}<section class="card">${(x=>x.length&&O.length?`<p class="ban">النتيجة تخص ${VD().length-x.length} من ${VD().length} إدارات. لم تُدخل خططها: ${esc(x.map(d=>d.name).join('، '))}.</p>`:'')(VD().filter(d=>!O.some(o=>o.deptId===d.id)))}<div class="tri"><div>نسبة الإنجاز<b>${pc(orgS())}</b></div><div>مؤشرات مقيسة<b>${K.filter(k=>last(k)).length} من ${K.length}</b></div><div>قراءات معتمدة<b>${K.filter(k=>(last(k)||{}).status==='approved').length}</b></div></div></section>
   ${opsY().map(o=>`<section class="card"><div class="ch"><h2>${esc(o.name)}</h2><span class="chips">${chip(dn(o.deptId),'m')}${chip('وزنه '+nf(o.weight)+'%','y')}${chip(pc(opS(o)),tone(opS(o)))}</span></div><div class="tw"><table><thead><tr><th>المؤشر</th><th>المستهدف</th><th>القراءة</th><th>التحقق</th></tr></thead><tbody>${opK(o).map(k=>{const r=last(k);return`<tr><td>${esc(k.name)}</td><td>${val(k,k.target)}</td><td>${r?val(k,r.value):'—'}</td><td>${chip(pc(kS(k)),tone(kS(k)))}</td></tr>${r&&(r.analysis||r.action)?`<tr class="nt"><td colspan="4" class="mut">${esc(r.analysis||'')}${r.action?(r.analysis?'<br>':'')+'المعالجة: '+esc(r.action):''}</td></tr>`:''}`}).join('')}</tbody></table></div></section>`).join('')||'<section class="card"><p class="empty">لا أهداف لهذه السنة</p></section>'}</div>`};
 
 function flowCard(){const F=FLOW(),n=D.reads.filter(r=>r.status==='submitted').length;return`<section class="card"><div class="ch"><h2>مسار اعتماد القراءات</h2>${btn('f','إضافة مرحلة',{v:'stage',w:'',i:'plus',c:'sm'})}</div><p class="mut">يرفع مدير الإدارة القراءة، ثم تمر بهذه المراحل بالترتيب، وتُقبل بعد آخر مرحلة.</p>${F.map((x,i)=>{const w=x.who.map(p=>by('people',p)).filter(Boolean),no=w.filter(p=>!p.email&&p.id!==CFG().adminId).length;return`<button class="rw" data-a="f" data-v="stage" data-w="${i}"><span class="m"><b>${i+1}. ${esc(x.name)}</b><small>${w.length?esc(w.map(p=>p.name).join('، ')):'لم يُحدد من يعتمد'}</small></span>${!w.length?chip('حدد من يعتمد','r'):no===w.length?chip('بلا بريد','a'):''}</button>`}).join('')}${n?`<p class="mut" style="margin-top:8px">في مسار الاعتماد الآن: ${nR(n)}</p>`:''}<p style="margin-top:12px">${btn('f','تعديل المسميات',{v:'labels',w:'',i:'edit',c:'sm'})}</p></section>`}
@@ -266,7 +280,7 @@ const F={
  done(id){const t=by('tasks',id),k=t.rec?curKey(t)||'':'';return{t:'إنجاز: '+t.title,msg:'أرفق شاهد الإنجاز ليُسجل.',f:[['ev','الشواهد (شرط أساسي)','ev',tEv(t,k)],['note','ملاحظة','textarea','']],sv:'تسجيل الإنجاز',s:async(v,x)=>{if(t.rec&&!k)throw Error('المهمة ليست مستحقة الآن');const ev=await evSend(x.ev,{task:id,label:k},'لا يُسجل الإنجاز إلا بشاهد. أرفق ملفًا أو أضف رابطًا.'),o={...strip(t),files:tFiles(t,k,ev)};if(t.rec)o.log={...(t.log||{}),[k]:today()};else{o.done=true;o.doneAt=today();o.prog=100}if(v.note)o.notes=[...(t.notes||[]),{at:today(),by:ME.id,t:v.note}].slice(-60);return save('tasks',id,o,'سُجل الإنجاز بشاهده')}}},
  ret(id){const r=by('reads',id);return{t:'إعادة القراءة للتصحيح',f:[['review','ما المطلوب تصحيحه؟','textarea','',{r:1}]],sv:'إعادة',s:v=>save('reads',id,{...strip(r),status:'returned',review:v.review,rvBy:(stOf(r)||{}).name||'',stage:0,done:[],hist:[...(r.hist||[]),{at:today(),by:ME.id,t:'إعادة'}].slice(-20)},'أُعيدت إلى مدير الإدارة')}},
  init(id){const i=by('inits',id)||{};return{t:id?'تعديل':'مبادرة أو برنامج جديد',f:[['name','الاسم','text',i.name,{r:1}],['type','النوع','select',i.type||'مبادرة',{h:1,o:['مبادرة','برنامج','مشروع'].map(x=>[x,x])}],['deptId','الإدارة','select',i.deptId||(ME&&ME.deptId),{h:1,o:depO()}],['ownerId','المسؤول','select',i.ownerId||(ME&&ME.id),{o:pplO()}],['start','البداية','date',i.start,{r:1,h:1}],['end','النهاية','date',i.end,{r:1,h:1}],['budget','الميزانية (ريال)','number',i.budget||'',{h:1,min:0}],['spent','المصروف (ريال)','number',i.spent||'',{h:1,min:0}],['kpiIds','المؤشرات التي تخدمها','multi',i.kpiIds||[],{o:kY(i.year||Y).map(k=>[k.id,k.name])}],['desc','الوصف','textarea',i.desc],['hold','متوقفة مؤقتًا','check',i.hold]],
-  s:v=>{if(v.end<v.start)throw Error('تاريخ النهاية قبل البداية');const k=by('kpis',v.kpiIds[0]);return save('inits',id||uid('i'),{...strip(i),...v,sug:false,opId:k?k.opId:i.opId||'',year:i.year||+Y})},d:id&&is('admin','quality')?async()=>{drawer=null;for(const t of iT(i))await db.collection('tasks').doc(t.id).delete();return del('inits',id)}:null,dq:`ستُحذف «${i.name}» ومعها ${nT(id?iT(i).length:0)}.`}},
+  s:v=>{if(v.end<v.start)throw Error('تاريخ النهاية قبل البداية');const k=by('kpis',v.kpiIds[0]);return save('inits',id||uid('i'),{...strip(i),...v,kpiIds:[...v.kpiIds,...(i.kpiIds||[]).filter(x=>!by('kpis',x)&&RAW.kpis!==D.kpis)],sug:false,opId:k?k.opId:i.opId||'',year:i.year||+Y})},d:id&&is('admin','quality')?async()=>{drawer=null;for(const t of iT(i))await db.collection('tasks').doc(t.id).delete();return del('inits',id)}:null,dq:`ستُحذف «${i.name}» ومعها ${nT(id?iT(i).length:0)}.`}},
  task(a){const[id,ctx='']=a.split('|'),t=by('tasks',id)||{},ini=ctx.startsWith('i:')?by('inits',ctx.slice(2)):null,mt=ctx.startsWith('m:')?ctx.slice(2):t.meetId||'';const self=is('staff','advisor');
   return{t:id?'تعديل مهمة':mt?'قرار جديد':'مهمة جديدة',f:[['title',mt?'القرار':'المهمة','text',t.title,{r:1}],['ownerId','المسؤول','select',t.ownerId||(ini?ini.ownerId:ME&&ME.id),{o:self?[[ME.id,ME.name]]:pplO().slice(1)}],['rec','التكرار','select',t.rec||'',{h:1,o:Object.entries(REC)}],['prio','الأهمية','select',t.prio||'n',{h:1,o:[['n','عادية'],['h','عاجلة']]}],['start','البداية','date',t.start||today(),{r:1,h:1}],['due','الموعد النهائي','date',t.due||(ini&&ini.end)||add(today(),7),{r:1,h:1}],['initId','المبادرة أو البرنامج','select',t.initId||(ini?ini.id:''),{o:[['','بدون'],...D.inits.map(i=>[i.id,i.name])]}],['desc','تفاصيل','textarea',t.desc]],
   s:v=>{if(v.due<v.start)throw Error('الموعد النهائي قبل البداية');const p=by('people',v.ownerId)||{},n=by('inits',v.initId);return save('tasks',id||uid('t'),{prog:0,done:false,log:{},notes:[],...strip(t),...v,meetId:mt,deptId:n?n.deptId:p.deptId||'',year:n?n.year:+v.start.slice(0,4),sug:false,by:t.by||(ME&&ME.id)||''})},d:id&&(is('admin','quality')||t.by===(ME&&ME.id))?()=>{drawer=null;return del('tasks',id)}:null}},
@@ -320,13 +334,19 @@ $('#dlg').addEventListener('cancel',()=>{openF=null});
 
 /* ---------- الحفظ ---------- */
 const strip=o=>{const{id,p,...x}=o;return JSON.parse(JSON.stringify(x))};
-const local=(c,id,d)=>{const i=D[c].findIndex(x=>x.id===id),o={id,...d};if(i<0)D[c].push(o);else D[c][i]=o};
-async function put(c,id,d){if(PREV)throw Error('هذه معاينة فقط. ارجع إلى حسابك من القائمة أعلى الصفحة للتعديل.');if(!db)throw Error('لا يوجد اتصال بقاعدة البيانات');const x=JSON.parse(JSON.stringify(d));await db.collection(c).doc(id).set(x);local(c,id,x)}
-async function save(c,id,d,m){await put(c,id,d);if(c==='people'||c==='depts')await syncAccess();toast(m||'تم الحفظ')}
-async function del(c,id){if(PREV)throw Error('هذه معاينة فقط');await db.collection(c).doc(id).delete();D[c]=D[c].filter(x=>x.id!==id);if(c==='people'||c==='depts')await syncAccess();toast('تم الحذف')}
+const local=(c,id,d)=>{const L=RAW[c]||D[c],i=L.findIndex(x=>x.id===id),o={id,...d};if(i<0)L.push(o);else L[i]=o;if(RAW[c])vis()};
+/* رقم الإدارة يُحفظ داخل كل مؤشر وكل قراءة، لأن قواعد الحماية تعزل الإدارات به */
+const rawBy=(c,id)=>RAW[c].find(x=>x.id===id),depOf=(c,x)=>{const k=c==='reads'?rawBy('kpis',x.kpiId):x;return k&&(rawBy('ops',k.opId)||{}).deptId||''};
+async function put(c,id,d){if(PREV)throw Error('هذه معاينة فقط. ارجع إلى حسابك من القائمة أعلى الصفحة للتعديل.');if(!db)throw Error('لا يوجد اتصال بقاعدة البيانات');const x=JSON.parse(JSON.stringify(d));if(c==='kpis'||c==='reads'){const v=depOf(c,x);if(v)x.deptId=v}await db.collection(c).doc(id).set(x);local(c,id,x)}
+async function save(c,id,d,m){await put(c,id,d);if(c==='ops')for(const k of RAW.kpis.filter(k=>k.opId===id&&k.deptId!==d.deptId))await put('kpis',k.id,strip(k));if(can.setup()&&['people','depts','kpis','ops','cfg'].includes(c))await syncAccess();toast(m||'تم الحفظ')}
+async function del(c,id){if(PREV)throw Error('هذه معاينة فقط');await db.collection(c).doc(id).delete();if(RAW[c]){RAW[c]=RAW[c].filter(x=>x.id!==id);vis()}else D[c]=D[c].filter(x=>x.id!==id);if(c==='people'||c==='depts')await syncAccess();toast('تم الحذف')}
 /* سجل الدخول: مستند لكل بريد، تعتمد عليه قواعد حماية قاعدة البيانات */
-async function syncAccess(){const w={};for(const p of D.people)if(p.email)w[p.email]={personId:p.id,role:p.role,off:!!p.off,depts:[...new Set([p.deptId,...D.depts.filter(d=>d.managerId===p.id).map(d=>d.id)].filter(Boolean))].sort()};
-  for(const e in w){const a=by('access',e);if(!a||a.personId!==w[e].personId||a.role!==w[e].role||!!a.off!==w[e].off||JSON.stringify(a.depts)!==JSON.stringify(w[e].depts))await put('access',e,w[e])}
+/* بطاقة دخول كل بريد: صلاحيته وإداراته، وما أُسند إليه بالاسم خارجها */
+function accWant(){const w={};for(const p of D.people)if(p.email){const depts=deptsOf(p),all=sees(p),K=all?[]:RAW.kpis.filter(k=>k.ownerId===p.id&&!depts.includes(depOf('kpis',k)));
+    w[p.email]={personId:p.id,role:p.role,off:!!p.off,depts,all,kpis:K.map(k=>k.id).sort(),ops:[...new Set(K.map(k=>k.opId))].sort()}}return w}
+const accEq=(a,b)=>!!a&&Object.keys(b).every(k=>JSON.stringify(a[k])===JSON.stringify(b[k]));
+async function syncAccess(){const w=accWant();
+  for(const e in w)if(!accEq(by('access',e),w[e]))await put('access',e,w[e]);
   for(const a of[...D.access])if(!w[a.id]){await db.collection('access').doc(a.id).delete();D.access=D.access.filter(x=>x.id!==a.id)}}
 /* استيراد نسخة: يكتب كل السجلات كما هي */
 /* v2: تصحيح القراءات المستوردة التي لم يعدلها أحد ولم تدخل الاعتماد */
@@ -419,11 +439,19 @@ async function reportPdf(m,doc){
   const x0=n,N=3+pages.length*3;w(`xref\n0 ${N}\n0000000000 65535 f \n`+Array.from({length:N-1},(_,i)=>String(off[i+1]).padStart(10,'0')+' 00000 n \n').join('')+`trailer<</Size ${N}/Root 1 0 R>>\nstartxref\n${x0}\n%%EOF`);
   const out=new Uint8Array(n);let q=0;for(const b of parts){out.set(b,q);q+=b.length}return out}
 
+/* مدير النظام يكمل رقم الإدارة وبطاقات الدخول تلقائيًا عند فتح المنصة، ثم تُفعَّل القراءة المعزولة */
+let fixing=false,fixBad=false;
+async function fixScope(){if(!isOwn||PREV||!db||fixing||fixBad||busyImp||SC.some(c=>!loaded.has(c))||!loaded.has('access')||!by('cfg','main')||!D.people.length)return;
+  const L=['kpis','reads'].flatMap(c=>RAW[c].filter(x=>{const v=depOf(c,x);return v&&x.deptId!==v}).map(x=>[c,x])),w=accWant(),acc=Object.keys(w).some(e=>!accEq(by('access',e),w[e]));
+  if(!L.length&&!acc&&CFG().scoped)return;fixing=true;
+  try{if(acc)await syncAccess();for(let i=0;i<L.length;i+=10)await Promise.all(L.slice(i,i+10).map(([c,x])=>{const y=rawBy(c,x.id);return y&&db.collection(c).doc(x.id).update({deptId:depOf(c,y)})}));
+    if(!CFG().scoped)await put('cfg','main',{...strip(CFG()),scoped:true})}catch(e){console.warn('scope',e);fixBad=true}fixing=false}
+
 /* ---------- الرسم ---------- */
 let busyImp=false;
 /* إذا غُيّرت صلاحية الموظف المرتبط بحساب الجمعية يُربط الحساب بمن صلاحيته مدير النظام */
 function ownFix(){const a=by('people',CFG().adminId);if(!isOwn||!db||!by('cfg','main')||(a&&a.role==='admin'))return;const n=D.people.find(p=>p.role==='admin'&&!p.off);if(!n)return;if(VIEW===n.id)VIEW='';const c={...strip(CFG()),adminId:n.id};local('cfg','main',c);db.collection('cfg').doc('main').set(c).catch(e=>console.warn(e))}
-function draw(top){if(busyImp||!loaded.has('people')||!loaded.has('cfg'))return;ownFix();const own=by('people',CFG().adminId),real=isOwn?own:myEmail?D.people.find(p=>p.email===myEmail):null;ME=isOwn&&VIEW&&by('people',VIEW)?by('people',VIEW):real||null;PREV=!!FB&&isOwn&&!!ME&&ME.id!==CFG().adminId;
+function draw(top){if(busyImp||!loaded.has('people')||!loaded.has('cfg'))return;ownFix();const own=by('people',CFG().adminId),real=isOwn?own:myEmail?D.people.find(p=>p.email===myEmail):null;ME=isOwn&&VIEW&&by('people',VIEW)?by('people',VIEW):real||null;PREV=!!FB&&isOwn&&!!ME&&ME.id!==CFG().adminId;vis();fixScope();
   if(!Y||!by('years',Y)){const c=today().slice(0,4);Y=by('years',c)?c:(D.years[0]||{}).id||''}
   $('#org').textContent=CFG().org||'';const f=forP(ME),n=cntP(f);
   $('#who').innerHTML=isOwn?`<select id="vw" data-c="view" aria-label="تجربة المنصة بحساب">${D.people.map(p=>opt(p.id,(p.id===CFG().adminId?'':'كـ ')+p.name,ME&&ME.id)).join('')}</select>`:`<span class="mut">${esc(ME?ME.name:'')}</span>`;
@@ -452,7 +480,18 @@ async function start(s){s=s||{};if(s.Y)Y=s.Y;if(s.VIEW)VIEW=s.VIEW;if(s.fl)fl=s.
   try{user=await claude.use('user');if(user){isOwn=!!await user.isOwner();const m=await user.me().catch(()=>null);myEmail=((m&&m.email)||'').toLowerCase()}db=await claude.use('db')}catch(e){console.warn(e)}
   if(!db){clearTimeout(tm);return fail('سجّل الدخول لعرض بيانات الخطة.')}
   const full=()=>{if(loaded.size===COLS.length){clearTimeout(tm);sched();if(back){const b=back;back=null;setTimeout(()=>{try{openForm(b.n,b.a,b.v)}catch(e){}},60)}}};
-  for(const c of COLS)db.collection(c).onSnapshot(q=>{D[c]=q.docs.map(d=>({...d.data(),id:d.id}));if(c==='reads')D[c].forEach(r=>{if(r.status==='reviewed'){r.status='submitted';r.stage=1;r.done=[{name:'مدير الجودة',by:r.qBy||'',at:r.qAt||r.at}]}});if(['depts','goals','people'].includes(c))D[c].sort((a,b)=>(a.n||0)-(b.n||0));if(c==='years')D[c].sort((a,b)=>a.id<b.id?-1:1);loaded.add(c);full()},e=>{console.warn(c,e);if(c==='reports'){REPX=false;D.reports=[];loaded.add(c);return full()}clearTimeout(tm);if(!loaded.has(c))denied()})}
+  const norm={reads:L=>{L.forEach(r=>{if(r.status==='reviewed'){r.status='submitted';r.stage=1;r.done=[{name:'مدير الجودة',by:r.qBy||'',at:r.qAt||r.at}]}});return L}},row=d=>({...d.data(),id:d.id});
+  /* المؤشرات والقراءات: كاملة لمن يحق له، وإدارته فقط لغيره. تبدأ بعد معرفة صلاحية الحساب */
+  let key='',offs=[];const wait=()=>fail('صلاحيات العرض تُحدَّث الآن. أعد فتح الصفحة بعد أن يفتح مدير النظام المنصة.');
+  const listen=()=>{if(!['cfg','people','access','depts'].every(c=>loaded.has(c)))return;const a=isOwn?null:by('access',myEmail),all=isOwn||!a||FULL.includes(a.role)||!!a.all,cut=!all&&!!CFG().scoped,k=all?'all':JSON.stringify([cut,a.depts,a.kpis,a.ops]);if(k===key)return;
+    key=k;offs.forEach(f=>{if(typeof f==='function')f()});offs=[];SC.forEach(c=>{RAW[c]=[];loaded.delete(c)});
+    for(const c of SC){const done=L=>{if(k!==key)return;RAW[c]=(norm[c]||(x=>x))(L);loaded.add(c);full()},bad=e=>{if(k!==key)return;console.warn(c,e);if(c==='reports'){REPX=false;return done([])}clearTimeout(tm);if(!loaded.has(c))all?denied():wait()},col=db.collection(c);
+      if(!all&&c==='reports'){done([]);continue}
+      if(!cut){offs.push(col.onSnapshot(q=>done(q.docs.map(row)),bad));continue}
+      const S=[...(a.depts||[]).map(d=>[col.where('deptId','==',d),0]),...(c==='reads'?(a.kpis||[]).map(x=>[col.where('kpiId','==',x),1]):((c==='kpis'?a.kpis:a.ops)||[]).map(x=>[col.doc(x),2]))],P=S.map(()=>null);
+      const join=()=>{if(P.every(Boolean))done([...new Map(P.flat().map(x=>[x.id,x])).values()])};if(!S.length)done([]);
+      S.forEach(([q,t],i)=>offs.push(q.onSnapshot(r=>{P[i]=t===2?(r.exists?[row(r)]:[]):r.docs.map(row);join()},e=>{if(!t)return bad(e);console.warn(c,e);P[i]=[];join()})))}};
+  for(const c of COLS)if(!SC.includes(c))db.collection(c).onSnapshot(q=>{D[c]=q.docs.map(row);if(['depts','goals','people'].includes(c))D[c].sort((a,b)=>(a.n||0)-(b.n||0));if(c==='years')D[c].sort((a,b)=>a.id<b.id?-1:1);loaded.add(c);listen();full()},e=>{console.warn(c,e);clearTimeout(tm);if(!loaded.has(c))denied()})}
 const hot=window.claude&&window.claude.hot;
 if(hot&&hot.snapshot)hot.snapshot(()=>{const v={};for(const e of $('#dlg').querySelectorAll('input,select,textarea'))if(e.type!=='file')v[e.id]=e.type==='checkbox'?e.checked:e.value;return{Y,VIEW,fl,drawer,form:openF?{...openF,v}:null}});
 if(hot&&hot.ready)hot.ready(start);else start((hot&&hot.data)||{});

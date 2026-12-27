@@ -49,6 +49,7 @@
   function wrapCol(col) {
     return {
       doc: function (id) { return wrapRef(id ? col.doc(id) : col.doc()); },
+      where: function (f, op, v) { return wrapCol(col.where(f, op, v)); },
       onSnapshot: function (cb, err) { return col.onSnapshot(function (s) { cb({ docs: s.docs.map(wrapDoc), size: s.size, empty: s.empty, metadata: s.metadata }); }, err); },
       get: function () { return col.get().then(function (s) { return { docs: s.docs.map(wrapDoc), size: s.size, empty: s.empty }; }); }
     };
