@@ -4,7 +4,7 @@
  */
 var PROJECT = 'waqf-laith';
 var API_KEY = 'AIzaSyAic1Fp1TTVlvU5rrbaocx_yKcjzpzAhgU';
-var OWNERS = ['adartalwqaf@gmail.com'];
+var OWNERS = ['adartalwqaf@gmail.com', 'it.lq3318@gmail.com'];
 var KEEP_BACKUPS = 12;
 var DOCS = 'https://firestore.googleapis.com/v1/projects/' + PROJECT + '/databases/(default)/documents/';
 

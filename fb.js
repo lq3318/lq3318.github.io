@@ -11,7 +11,7 @@
     appId: '1:197387676988:web:3c69906f9ff8dd12f68239'
   };
   /* مدراء النظام (المالكون) — يجب أن تطابق القائمة نفسها في firestore.rules */
-  var OWNERS = ['adartalwqaf@gmail.com'];
+  var OWNERS = ['adartalwqaf@gmail.com', 'it.lq3318@gmail.com'];
 
   if (!window.firebase) { document.write('<p style="font:16px sans-serif;padding:24px;direction:rtl">تعذر تحميل خدمات المنصة — تحقق من الاتصال ثم أعد تحميل الصفحة.</p>'); return; }
   firebase.initializeApp(CONF);
