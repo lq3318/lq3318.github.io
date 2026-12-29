@@ -337,9 +337,9 @@ $('#dlg').addEventListener('cancel',()=>{openF=null});
 const strip=o=>{const{id,p,...x}=o;return JSON.parse(JSON.stringify(x))};
 const local=(c,id,d)=>{const L=RAW[c]||D[c],i=L.findIndex(x=>x.id===id),o={id,...d};if(i<0)L.push(o);else L[i]=o;if(RAW[c])vis()};
 /* رقم الإدارة يُحفظ داخل كل مؤشر وكل قراءة، لأن قواعد الحماية تعزل الإدارات به */
-const rawBy=(c,id)=>RAW[c].find(x=>x.id===id),depOf=(c,x)=>{const k=c==='reads'?rawBy('kpis',x.kpiId):x;return k&&(rawBy('ops',k.opId)||{}).deptId||''};
+const rawBy=(c,id)=>RAW[c].find(x=>x.id===id),depOf=(c,x)=>{if(c==='tasks')return x.initId&&(rawBy('inits',x.initId)||{}).deptId||'';const k=c==='reads'?rawBy('kpis',x.kpiId):x;return k&&(rawBy('ops',k.opId)||{}).deptId||''};
 async function put(c,id,d){if(PREV)throw Error('هذه معاينة فقط. ارجع إلى حسابك من القائمة أعلى الصفحة للتعديل.');if(!db)throw Error('لا يوجد اتصال بقاعدة البيانات');const x=JSON.parse(JSON.stringify(d));if(c==='kpis'||c==='reads'){const v=depOf(c,x);if(v)x.deptId=v}await db.collection(c).doc(id).set(x);local(c,id,x)}
-async function save(c,id,d,m){await put(c,id,d);if(c==='ops')for(const k of RAW.kpis.filter(k=>k.opId===id&&k.deptId!==d.deptId))await put('kpis',k.id,strip(k));if(can.setup()&&['people','depts','kpis','ops','cfg','inits'].includes(c))await syncAccess();toast(m||'تم الحفظ')}
+async function save(c,id,d,m){await put(c,id,d);if(c==='ops')for(const k of RAW.kpis.filter(k=>k.opId===id&&k.deptId!==d.deptId))await put('kpis',k.id,strip(k));if(c==='inits'&&can.plan())for(const t of RAW.tasks.filter(t=>t.initId===id&&t.deptId!==d.deptId))await put('tasks',t.id,{...strip(t),deptId:d.deptId});if(can.setup()&&['people','depts','kpis','ops','cfg','inits'].includes(c))await syncAccess();toast(m||'تم الحفظ')}
 async function del(c,id){if(PREV)throw Error('هذه معاينة فقط');await db.collection(c).doc(id).delete();if(RAW[c]){RAW[c]=RAW[c].filter(x=>x.id!==id);vis()}else D[c]=D[c].filter(x=>x.id!==id);if(c==='people'||c==='depts')await syncAccess();toast('تم الحذف')}
 /* سجل الدخول: مستند لكل بريد، تعتمد عليه قواعد حماية قاعدة البيانات */
 /* بطاقة دخول كل بريد: صلاحيته وإداراته، وما أُسند إليه بالاسم خارجها */
@@ -443,7 +443,7 @@ async function reportPdf(m,doc){
 /* مدير النظام يكمل رقم الإدارة وبطاقات الدخول تلقائيًا عند فتح المنصة، ثم تُفعَّل القراءة المعزولة */
 let fixing=false,fixBad=false;
 async function fixScope(){if(!isOwn||PREV||!db||fixing||fixBad||busyImp||SC.some(c=>!loaded.has(c))||!loaded.has('access')||!by('cfg','main')||!D.people.length)return;
-  const L=['kpis','reads'].flatMap(c=>RAW[c].filter(x=>{const v=depOf(c,x);return v&&x.deptId!==v}).map(x=>[c,x])),w=accWant(),acc=Object.keys(w).some(e=>!accEq(by('access',e),w[e]));
+  const L=['kpis','reads','tasks'].flatMap(c=>RAW[c].filter(x=>{const v=depOf(c,x);return v&&x.deptId!==v}).map(x=>[c,x])),w=accWant(),acc=Object.keys(w).some(e=>!accEq(by('access',e),w[e]));
   if(!L.length&&!acc&&CFG().scoped)return;fixing=true;
   try{if(acc)await syncAccess();for(let i=0;i<L.length;i+=10)await Promise.all(L.slice(i,i+10).map(([c,x])=>{const y=rawBy(c,x.id);return y&&db.collection(c).doc(x.id).update({deptId:depOf(c,y)})}));
     if(!CFG().scoped)await put('cfg','main',{...strip(CFG()),scoped:true})}catch(e){console.warn('scope',e);fixBad=true}fixing=false}
